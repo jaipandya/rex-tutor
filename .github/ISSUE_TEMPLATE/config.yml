@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Rex itself
+    url: https://www.superlogical.com/rex/docs
+    about: Questions about Rex (not the tutor) belong with Superlogical's docs and community.

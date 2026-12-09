@@ -1,0 +1,40 @@
+name: Bug report
+description: Something in the tutor didn't work as described
+labels: [bug]
+body:
+  - type: input
+    id: chapter
+    attributes:
+      label: Chapter and step
+      description: Shown at the top of the tutor, for example "Panes, 3 of 9".
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what the tutor did instead. A screenshot of the tutor helps.
+    validations:
+      required: true
+  - type: input
+    id: rex
+    attributes:
+      label: Rex version
+      description: The first line of `rex version`.
+      placeholder: rex 1.0.1
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "15.2"
+  - type: textarea
+    id: log
+    attributes:
+      label: Tutor log
+      description: >-
+        The last 50 lines of `~/.local/state/rex-tutor/tutor.log`
+        (`tail -50 ~/.local/state/rex-tutor/tutor.log`). Check it first: it can include your
+        session and pane names.
+      render: text

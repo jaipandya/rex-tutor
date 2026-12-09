@@ -1,0 +1,155 @@
+<h1 align="center">Rex Tutor 🦖</h1>
+
+<p align="center">
+  Learn the <a href="https://www.superlogical.com/rex">Rex</a> terminal by using it: a tutor that floats beside your panes,<br>
+  tells you what to try, and notices when you've done it.
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-7bc47f?style=flat-square"></a>
+  <img alt="Rex 1.0.1 or newer" src="https://img.shields.io/badge/Rex-1.0.1%2B-f2a33a?style=flat-square">
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-Rex%20app-8b9098?style=flat-square">
+</p>
+
+<p align="center">
+  <img src="docs/media/learn.gif" width="900" alt="The tutor floats beside the panes in a Rex tab. The learner presses ⌘D, then types rex split --split=below, then moves focus and zooms; after each one the tutor ticks the step off, explains what happened and a good habit, and shows the next step.">
+</p>
+
+Rex Tutor runs **inside Rex**. Each step shows the app shortcut and, where there is one, the `rex`
+command that does the same, and you use whichever you like. When you've done it, the tutor explains what just happened, why it
+matters and a good habit to keep, then moves on.
+
+It takes you from your first split to your first script in 17 chapters, about two hours in all,
+and you can stop and resume at any point.
+
+## Questions that stick
+
+Each chapter ends with a few short questions, only about what it taught. Some you answer by doing
+the thing in a pane. Anything you miss comes back later.
+
+<p align="center">
+  <img src="docs/media/quiz.gif" width="900" alt="End-of-chapter questions in the tutor: a shortcut question answered correctly, then a question about zoom answered wrongly, with the right answer and why.">
+</p>
+
+## What you'll learn
+
+| Part | Chapters |
+|---|---|
+| Introduction | Sessions, panes, tabs and the command palette in ten minutes, and why your work survives quitting the app |
+| 1 · Getting around | Panes · Tabs · Palette & polish · Recap |
+| 2 · Sessions and running things | Sessions · Running things (`rex run`, `send`, `send-key`, `capture`, `--wait`) · Floating panes · Recap |
+| 3 · Rex everywhere | The server · Beyond this Mac (SSH, Tailscale, `rex hosts`, `rex -S`, `rex open`, `forward`, `cp`, iPhone and iPad) · Agents (skill and hook, program status, Activity) · Recap |
+| 4 · Make Rex yours | Your first script · Your own actions and keys · Reacting to events · Final recap |
+
+## Requirements
+
+Rex 1.0.1 or newer, with the Mac app. Nothing else to install.
+
+One step (opening a link with `rex open`) needs **Remote Control** turned on in Rex's Settings,
+under General; the tutor explains this when you get there, and you can skip it.
+
+## Install
+
+```sh
+git clone https://github.com/jaipandya/rex-tutor.git
+rex do rex-tutor/dist/rex-tutor.lua install=true
+```
+
+The installer copies the tutor to `~/.local/share/rex-tutor/` and adds the palette entries (see
+[What it touches](#what-it-touches)), so you can delete the clone afterwards.
+
+## Start
+
+Press **⇧⌘P**, type **Tutor**, and choose **Tutor: Start or Resume**.
+
+Rex switches to a session called **Tutor**, and the tutor floats in the tab you're in. It follows
+you from tab to tab; drag or resize it and it remembers. Progress saves after every step: start
+again any time to carry on where you left off.
+
+The palette also has:
+
+- **Close Tutor**, while it's running (or press **q** twice in the tutor).
+- **Reset Tutor Progress**, to start over or to restart at any chapter while keeping your progress.
+- **Uninstall Tutor**.
+
+Inside the tutor, **m** opens a menu: jump to a chapter, review questions, or see your map.
+
+## What it touches
+
+- **Sessions:** it makes one session, `Tutor`, and works inside it. In the Sessions chapter you
+  make a practice session yourself, under a name the tutor picks; it only ever closes that one.
+  It never renames, closes or reads inside your own sessions (it lists their names in two places,
+  to suggest a session to visit and to pick a free name).
+- **Panes:** it reads the output of the panes in its own session, to notice when a command you
+  typed has run.
+- **Files:** progress and a log in `~/.local/state/rex-tutor/`, the tutor itself in
+  `~/.local/share/rex-tutor/`, and small practice scripts in the state folder for the scripting
+  chapters.
+- **Config:** the installer adds one marked block to `~/.config/rex/init.lua` (keeping a backup)
+  so the palette entries exist, and **Uninstall Tutor** removes exactly that block. The tutor
+  reloads your config when it starts and closes, so Close Tutor appears only while it runs. It
+  never edits your config otherwise: the actions chapter uses a practice file.
+- **Settings:** none. Agent setup (`rex skill setup`) is offered in the Agents chapter, and only
+  happens if you run it.
+- It reads your Mac's keyboard layout, to mention when a shortcut may be on another key.
+
+Nothing is sent anywhere: the tutor talks only to your own Rex server.
+
+## Reset or remove
+
+Use the palette, or:
+
+```sh
+rex do ~/.local/share/rex-tutor/rex-tutor.lua reset=true      # asks, then deletes progress and the tutor's sessions
+rex do ~/.local/share/rex-tutor/rex-tutor.lua uninstall=true  # removes the palette entries and files; keeps progress
+```
+
+Without the palette, `rex do ~/.local/share/rex-tutor/rex-tutor.lua` starts it (then ⌘K, Tutor).
+Add `goto=04-sessions` (any id from `chapters/index.lua`) to start at a chapter.
+
+## Development
+
+```sh
+rex do tests/run.lua                      # unit tests (no changes to your server)
+rex do tests/run.lua integration=true     # live tests: throwaway sessions, removed afterwards
+rex do tests/playtest.lua                 # a scripted run of the Panes chapter through the bundle
+rex do tools/bundle.lua                   # rebuild dist/rex-tutor.lua
+rex do rex-tutor.lua                      # run from the source tree
+```
+
+The GIFs above are drawn from the tutor's real screens (the chapter runs against the in-memory Rex
+the tests use) inside a mock window, so they show nothing from a real machine. To redraw them
+(needs Chrome and ffmpeg):
+
+```sh
+rex do tools/demo/frames.lua height=26    # the tutor's screens → tools/demo/build/
+CHROME=/path/to/chrome node tools/demo/record.mjs   # → docs/media/*.gif
+```
+
+The live tests never touch your real config or install: they use temporary folders and pass
+`reload=false`.
+
+How it's built:
+
+```
+rex-tutor.lua       launcher: install, uninstall, start, close, reset
+coach.lua           the tutor program (runs hidden in the Tutor session)
+lib/driver.lua      runs a chapter: fixtures, following you between tabs, focus, reading output
+lib/flow.lua        one chapter: intro → steps → questions → final build → done
+lib/render.lua      every screen, drawn to fit 48 columns
+lib/rexio.lua       the only module that talks to Rex, and only to what the tutor owns
+chapters/*.lua      the course; chapters/index.lua sets the order
+tests/              unit tests against an in-memory Rex, plus live tests
+tools/              the bundler, and the README demos (tools/demo/)
+```
+
+Each chapter is a Lua table of steps (with how to detect each one), short reading pages, a
+practice workflow and questions; every question names the step that taught it, and a test
+checks it. See `chapters/01-panes.lua` for the shape.
+
+## License
+
+[MIT](LICENSE) © 2026 Jai Pandya.
+
+Rex Tutor is an independent project and is not affiliated with or endorsed by Superlogical, the
+makers of Rex.

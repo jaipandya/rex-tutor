@@ -1,0 +1,11 @@
+name: Idea or missing lesson
+description: Something the tutor should teach, or teach differently
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should the tutor teach or change, and why would it help someone learning Rex?
+    validations:
+      required: true

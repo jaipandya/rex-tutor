@@ -1,0 +1,11 @@
+local t = require("tests.t")
+
+t.describe("harness", function()
+  t.it("deep-compares tables", function()
+    t.eq({ a = { 1, 2 } }, { a = { 1, 2 } })
+  end)
+  t.it("records a failure for unequal values", function()
+    local ok = pcall(t.eq, 1, 2)
+    t.ok(not ok, "t.eq(1, 2) should raise")
+  end)
+end)

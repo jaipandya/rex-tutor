@@ -1,0 +1,103 @@
+{
+  "active_window_id": "window:01a2598c-cb4e-7802-8539-3ce9d2d5d0a6",
+  "label": "rex-tutor-fixture",
+  "revision": 8,
+  "session_id": "session:01a2598c-cb30-7167-972b-b0832c3f8230",
+  "windows": [
+    {
+      "focused_block_id": "block:01a2598c-cbe4-75d8-ba8f-2ed10ce2a015",
+      "label": "Window d2d5d0a6",
+      "layers": [
+        {
+          "blocks": [
+            {
+              "block_id": "block:01a2598c-cb30-73b5-8342-8b549dd19d3e",
+              "creator_name": "com.superlogical.terminal",
+              "flavor": "com.superlogical.terminal.shell",
+              "host_id": "dbaf7630-966b-4ced-a054-44a82be0ff7d",
+              "label": "a"
+            },
+            {
+              "block_id": "block:01a2598c-cbae-7b69-ac96-be1cf3e3fbf3",
+              "creator_name": "com.superlogical.terminal",
+              "flavor": "com.superlogical.terminal.shell",
+              "host_id": "dbaf7630-966b-4ced-a054-44a82be0ff7d",
+              "label": "b"
+            },
+            {
+              "block_id": "block:01a2598c-cbe4-75d8-ba8f-2ed10ce2a015",
+              "creator_name": "com.superlogical.terminal",
+              "flavor": "com.superlogical.terminal.shell",
+              "host_id": "dbaf7630-966b-4ced-a054-44a82be0ff7d",
+              "label": "c"
+            }
+          ],
+          "bounds": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "kind": "tiled",
+          "layer_id": "layer:01a2598c-cb4e-780a-b8f2-045490395967",
+          "layout": {
+            "rect": [
+              0,
+              0,
+              1,
+              1
+            ],
+            "split": {
+              "after": {
+                "rect": [
+                  0.5,
+                  0,
+                  0.5,
+                  1
+                ],
+                "split": {
+                  "after": {
+                    "block_id": "block:01a2598c-cbe4-75d8-ba8f-2ed10ce2a015",
+                    "rect": [
+                      0.5,
+                      0.5,
+                      0.5,
+                      0.5
+                    ]
+                  },
+                  "before": {
+                    "block_id": "block:01a2598c-cbae-7b69-ac96-be1cf3e3fbf3",
+                    "rect": [
+                      0.5,
+                      0,
+                      0.5,
+                      0.5
+                    ]
+                  },
+                  "direction": "vertical",
+                  "ratio": 0.5,
+                  "split_id": "split:01a2598c-cbf9-7678-baf7-9f22ad212014"
+                }
+              },
+              "before": {
+                "block_id": "block:01a2598c-cb30-73b5-8342-8b549dd19d3e",
+                "rect": [
+                  0,
+                  0,
+                  0.5,
+                  1
+                ]
+              },
+              "direction": "horizontal",
+              "ratio": 0.5,
+              "split_id": "split:01a2598c-cbc1-7966-a480-73abb4c43643"
+            }
+          }
+        }
+      ],
+      "tiled_zoomed_block_id": "block:01a2598c-cbe4-75d8-ba8f-2ed10ce2a015",
+      "window_id": "window:01a2598c-cb4e-7802-8539-3ce9d2d5d0a6",
+      "zoomed_block_id": "block:01a2598c-cbe4-75d8-ba8f-2ed10ce2a015"
+    }
+  ]
+}

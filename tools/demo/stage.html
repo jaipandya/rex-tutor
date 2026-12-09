@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rex Tutor demo stage</title>
+<!-- A Rex-like window with the tutor floating in it, for the README's GIFs.
+     Open with #scene=learn&i=0 for one state, or #scene=learn&play to watch. -->
+<style>
+  :root {
+    --window: #141519; --pane: #1c1e24; --pane-head: #1c1e24; --line: #2b2e36;
+    --text: #d8dbe2; --dim: #7d8391; --tab: #2a2c33; --focus: #454b59;
+    --amber: #f2a33a; --moss: #7bc47f;
+    --mono: Menlo, "DejaVu Sans Mono", monospace;
+    --ui: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    --cell: 15px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 760px; overflow: hidden; background: var(--window); }
+  body { font: 12px/var(--cell) var(--mono); color: var(--text); -webkit-font-smoothing: antialiased; }
+
+  .window { position: absolute; inset: 0; background: var(--window); }
+  .titlebar { position: absolute; left: 0; right: 0; top: 0; height: 46px; display: flex; align-items: center; gap: 14px; padding: 0 14px; font-family: var(--ui); }
+  .lights { display: flex; gap: 8px; margin-right: 6px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .session { line-height: 1.1; margin-right: 10px; }
+  .session b { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); }
+  .session span { font-size: 10.5px; color: var(--dim); }
+  .tabs { display: flex; gap: 6px; }
+  .tab { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 14px 0 10px; border-radius: 8px; font-size: 12.5px; color: var(--dim); }
+  .tab.on { background: var(--tab); color: var(--text); }
+  .tab .glyph { width: 16px; height: 16px; border-radius: 4px; background: #3a3e48; color: var(--text); font: 700 9px/16px var(--mono); text-align: center; }
+
+  .area { position: absolute; left: 8px; top: 46px; width: 1264px; height: 706px; }
+  .pane { position: absolute; background: var(--pane); border-radius: 9px; border: 1px solid transparent; overflow: hidden; }
+  .pane.focused { border-color: var(--focus); }
+  .pane .head { height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 12px; font: 12px var(--ui); color: var(--dim); }
+  .pane .head b { color: var(--text); font-weight: 600; }
+  .pane:not(.focused) .head b { color: #a9aebb; }
+  .pane .body { padding: 2px 12px; white-space: pre; }
+  .cursor { display: inline-block; width: 1ch; height: var(--cell); vertical-align: top; background: #c8ccd6; }
+  .pane:not(.focused) .cursor { background: none; outline: 1px solid #5a6070; outline-offset: -1px; }
+
+  .tutor { position: absolute; right: 22px; top: 62px; background: var(--pane); border-radius: 10px; border: 1px solid var(--line);
+           box-shadow: 0 18px 50px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .4); }
+  .tutor.focused { border-color: var(--focus); }
+  .tutor .screen { padding: 4px 12px 12px; white-space: pre; }
+  .tutor .screen > div { height: var(--cell); }
+  .tutor .screen > div span { display: inline-block; height: var(--cell); vertical-align: top; }
+  .w1 { display: inline-block; width: 1ch; text-align: center; font-family: var(--ui); font-size: 12.5px; }
+  .w2 { display: inline-block; width: 2ch; text-align: center; }
+
+  .keys { position: absolute; left: 34%; bottom: 30px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+          padding: 10px 16px 10px 12px; border-radius: 14px; background: rgba(36, 38, 46, .92); border: 1px solid #3a3e4a;
+          box-shadow: 0 10px 30px rgba(0, 0, 0, .5); font-family: var(--ui); }
+  .keys kbd { min-width: 34px; height: 34px; padding: 0 9px; border-radius: 7px; background: #e6e8ee; color: #1c1f26;
+              font: 600 17px/34px var(--ui); text-align: center; box-shadow: inset 0 -3px 0 #b7bbc6; }
+  .keys span { color: var(--text); font-size: 14px; margin-left: 4px; }
+</style>
+</head>
+<body>
+<div class="window">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="session"><b>Tutor</b><span>Mac</span></div>
+    <div class="tabs"><div class="tab on"><span class="glyph">&gt;_</span>Panes</div></div>
+  </div>
+  <div class="area" id="area"></div>
+</div>
+<script src="build/frames.js"></script>
+<script src="scenes.js"></script>
+<script>
+const params = new URLSearchParams(location.hash.slice(1));
+const scene = SCENES[params.get("scene") || "learn"];
+const frames = window.FRAMES[scene.chapter];
+
+// ANSI (24-bit SGR only, as lib/render.lua writes) to HTML. Wide and symbol characters get a
+// fixed cell so a fallback font can't shift the columns.
+function esc(c) { return c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === "&" ? "&amp;" : c; }
+function cell(ch) {
+  const cp = ch.codePointAt(0);
+  if (cp >= 0x1f000 || (cp >= 0x2600 && cp <= 0x27bf && cp !== 0x2713 && cp !== 0x2717)) return `<span class="w2">${ch}</span>`;
+  if (cp > 0x7f && cp !== 0xa0 && !(cp >= 0x2500 && cp <= 0x259f)) return `<span class="w1">${esc(ch)}</span>`;
+  return esc(cp === 0xa0 ? " " : ch);
+}
+function ansiLine(line) {
+  let html = "", st = {}, open = false;
+  const flush = () => { if (open) { html += "</span>"; open = false; } };
+  const style = () => {
+    const css = [];
+    if (st.fg) css.push(`color:${st.fg}`); if (st.bg) css.push(`background:${st.bg}`);
+    if (st.bold) css.push("font-weight:700"); if (st.italic) css.push("font-style:italic");
+    if (css.length) { html += `<span style="${css.join(";")}">`; open = true; }
+  };
+  const parts = line.split(/(\x1b\[[0-9;]*m)/);
+  for (const p of parts) {
+    const m = p.match(/^\x1b\[([0-9;]*)m$/);
+    if (m) {
+      flush();
+      const n = m[1].split(";").map(Number);
+      for (let i = 0; i < n.length; i++) {
+        if (n[i] === 0) st = {}; else if (n[i] === 1) st.bold = true; else if (n[i] === 3) st.italic = true;
+        else if ((n[i] === 38 || n[i] === 48) && n[i + 1] === 2) { st[n[i] === 38 ? "fg" : "bg"] = `rgb(${n[i + 2]},${n[i + 3]},${n[i + 4]})`; i += 4; }
+      }
+      style();
+    } else html += Array.from(p).map(cell).join("");
+  }
+  flush();
+  return html;
+}
+function tutorScreen(tag, nth) {
+  let seen = 0;
+  for (const f of frames.frames) if (f.tag === tag && ++seen === (nth || 1)) return f.ansi;
+  throw new Error("no tutor frame " + tag);
+}
+
+function place(node, r, out) {
+  if (node.pane) { out[node.pane] = r; return; }
+  const g = 6;
+  if (node.dir === "h") {
+    const w = Math.round((r.w - g) / 2);
+    place(node.a, { x: r.x, y: r.y, w, h: r.h }, out); place(node.b, { x: r.x + w + g, y: r.y, w: r.w - w - g, h: r.h }, out);
+  } else {
+    const h = Math.round((r.h - g) / 2);
+    place(node.a, { x: r.x, y: r.y, w: r.w, h }, out); place(node.b, { x: r.x, y: r.y + h + g, w: r.w, h: r.h - h - g }, out);
+  }
+}
+
+function draw(s) {
+  const area = document.getElementById("area");
+  const W = area.clientWidth, H = area.clientHeight;
+  const rects = {};
+  if (s.zoomed) rects[s.zoomed] = { x: 0, y: 0, w: W, h: H }; else place(s.layout, { x: 0, y: 0, w: W, h: H }, rects);
+  let html = "";
+  for (const [id, r] of Object.entries(rects)) {
+    const focused = id === s.focus && !s.tutorFocus;
+    const lines = (s.panes[id] || []).map(esc => esc.replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c])));
+    if (lines.length) lines[lines.length - 1] += '<span class="cursor"></span>';
+    html += `<div class="pane${focused ? " focused" : ""}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px">` +
+      `<div class="head"><b>${id === "A" ? "A" : "zsh"}</b>~${s.zoomed === id ? " · zoomed" : ""}</div><div class="body">${lines.join("\n")}</div></div>`;
+  }
+  const screen = tutorScreen(s.tutor, s.nth).replace(/^\x1b\[H\x1b\[2J/, "").split("\n");
+  while (screen.length < frames.height) screen.push("");
+  html += `<div class="tutor${s.tutorFocus ? " focused" : ""}"><div class="pane-head head" style="height:30px;display:flex;align-items:center;gap:7px;padding:0 12px;font:12px var(--ui);color:var(--dim)"><b style="color:var(--text);font-weight:600">Rex Tutor</b>Tutor</div>` +
+    `<div class="screen" style="width:calc(${frames.width}ch + 24px)">${screen.map(l => `<div>${ansiLine(l)}</div>`).join("")}</div></div>`;
+  if (s.key) html += `<div class="keys">${s.key.map(k => `<kbd>${k}</kbd>`).join("")}<span>${s.keyText || ""}</span></div>`;
+  area.innerHTML = html;
+}
+
+if (params.has("play")) {
+  let i = 0;
+  const next = () => { draw(scene.states[i]); setTimeout(next, scene.states[i].ms); i = (i + 1) % scene.states.length; };
+  next();
+} else draw(scene.states[Number(params.get("i") || 0)]);
+</script>
+</body>
+</html>

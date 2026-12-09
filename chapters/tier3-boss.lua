@@ -1,0 +1,41 @@
+-- Tier 3 recap — the server, other machines and agents, mixed up. No new ideas.
+return {
+  id = "tier3-boss", tier = 3, tier_end = 3, title = "Recap", minutes = 5,
+  intro = {
+    "The server, other machines and agents, mixed up: a few questions, then one layout to build.",
+  },
+  steps = {},
+  quiz = {
+    { id = "tier3.quit", taught = "07-server:two_halves", chapter = "tier3-boss", format = "predict",
+      prompt = "An agent is mid-task in a Rex pane. You quit the Rex app. What happens to the agent?",
+      choices = { "It keeps working on the server", "It stops", "It pauses until you reopen", "It moves to your phone" }, correct = 1,
+      why = "Programs run on the server; the app only shows them." },
+    { id = "tier3.remote", taught = "08-everywhere:servers", chapter = "tier3-boss", format = "choice",
+      prompt = "You added a host called gpu. Which starts a session called train on it?",
+      choices = { "rex -S gpu new train", "rex new gpu train", "rex hosts gpu new train", "rex run gpu train" }, correct = 1,
+      why = "-S picks the server; the rest is the same rex command as on your Mac." },
+    { id = "tier3.status", taught = "07-server:status", chapter = "tier3-boss", format = "fix",
+      prompt = "You want to see whether your server is on your tailnet. rex hosts doesn't say. What does?",
+      choices = { "rex server status", "rex hosts", "rex client ls", "rex skill status" }, correct = 1,
+      why = "rex server status lists where the server listens, including Tailscale." },
+    { id = "tier3.agent", taught = "09-agents:how", chapter = "tier3-boss", format = "predict",
+      prompt = "An agent wants to read the output of the tests it started beside it. What does it run?",
+      choices = { "rex capture", "rex send", "rex kill", "rex hosts" }, correct = 1,
+      why = "rex capture reads a pane; it's how agents see results." },
+    { id = "tier3.activity", taught = "09-agents:watch", chapter = "tier3-boss", format = "choice",
+      prompt = "Which shortcut shows every program that's working, done or waiting for you?",
+      choices = { "⌘.", "⌘K", "⇧⌘P", "⌘T" }, correct = 1,
+      why = "⌘. toggles Activity; ⌘K switches sessions; ⇧⌘P is the palette." },
+  },
+  boss = {
+    goal = "Build an agent's workspace: the agent on the left, its tests and its server stacked on the right.",
+    diagram = table.concat({ "┌──────┬──────┐", "│      │tests │", "│agent ├──────┤", "│      │server│", "└──────┴──────┘" }, "\n"),
+    skeleton = "H(x,V(x,x))", target_seconds = 40,
+  },
+  practice = { title = "make it stick", lines = {
+    "Check on things with rex server status and rex client ls.",
+    "Put heavy work on another machine with rex -S, and read it on your Mac.",
+    "Give agents their own tabs, and watch Activity (⌘.).",
+  } },
+  reflect = { mastered = { "the server, other machines and agents, together" } },
+}

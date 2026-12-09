@@ -1,0 +1,40 @@
+-- Tier 2 recap — sessions, running things and floating panes, mixed up. No new ideas.
+return {
+  id = "tier2-boss", tier = 2, tier_end = 2, title = "Recap", minutes = 5,
+  intro = {
+    "Sessions, running things and floating panes, mixed up: a few questions, then one layout to build.",
+  },
+  steps = {},
+  quiz = {
+    { id = "tier2.project", taught = "02-tabs:tab_or_session", chapter = "tier2-boss", format = "choice",
+      prompt = "You start work on a second project. Where should it go?",
+      choices = { "Its own session: rex new", "A new tab in this session", "A floating pane", "A split of this pane" }, correct = 1,
+      why = "A session per project keeps each one's tabs and programs together, and ⌘K switches between them." },
+    { id = "tier2.capture", taught = "05-running:capture", chapter = "tier2-boss", format = "predict",
+      prompt = "Your server runs in a pane called server, in another tab. You type rex capture -b server. What do you see?",
+      choices = { "What the server pane is showing, printed in your pane", "The server's tab comes to the front", "The server restarts", "An error: you must be in that tab" }, correct = 1,
+      why = "rex capture reads any pane by name, from wherever you are." },
+    { id = "tier2.send", taught = "05-running:key", chapter = "tier2-boss", format = "fix",
+      prompt = "Your server is stuck. You're in another pane. What stops it?",
+      choices = { "rex send-key -b server ctrl+c", "rex send -b server ctrl+c", "rex kill server", "rex capture -b server" }, correct = 1,
+      why = "send-key presses keys by name. rex send would type the letters; rex kill ends a whole session." },
+    { id = "tier2.float", taught = "06-floating:minimize", chapter = "tier2-boss", format = "predict",
+      prompt = "You minimize a floating pane where tests are running. What happens to them?",
+      choices = { "They keep running", "They stop", "They pause", "They move to a new tab" }, correct = 1,
+      why = "Minimizing only hides a floating pane." },
+    { id = "tier2.restart", taught = "04-sessions:keep_running", chapter = "tier2-boss", format = "choice",
+      prompt = "What comes back after Rex restarts for an update?",
+      choices = { "Every session, tab and pane", "Only the session you were in", "Nothing", "Only floating panes" }, correct = 1,
+      why = "The server saves your sessions and restores them all." },
+  },
+  boss = {
+    goal = "Make three panes, stacked top to bottom.",
+    diagram = table.concat({ "┌─────────┐", "│         │", "├─────────┤", "│         │", "├─────────┤", "│         │", "└─────────┘" }, "\n"),
+    skeleton = { "V(x,V(x,x))", "V(V(x,x),x)" }, target_seconds = 30,
+  },
+  practice = { title = "make it stick", lines = {
+    "Give each project its own session, and check on things with rex capture.",
+    "Float what you glance at; split what you work in.",
+  } },
+  reflect = { mastered = { "sessions, running things and floating panes, together" } },
+}

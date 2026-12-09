@@ -1,0 +1,70 @@
+-- Chapter 7 · The server — what runs where: the server keeps your programs, and apps, the rex
+-- command, scripts and agents are all clients of it.
+local check = require("lib.check")
+
+return {
+  id = "07-server", tier = 3, title = "The server", minutes = 6,
+  intro = {
+    "Rex has two halves: a server that runs your shells and programs, and apps that show them.",
+    "That split is why quitting the app stops nothing, and why the same panes can show up on another device.",
+  },
+  fixture = {},
+  steps = {
+    { id = "two_halves", kind = "read", read = true, title = "Two halves",
+      body = {
+        "The Rex server runs your shells and the programs in them. It keeps each screen and its history, and keeps running when no app is connected.",
+        "Rex for Mac runs one on your Mac for you. The app, Rex for iPhone and iPad, and the rex command are all clients: they connect to a server and show what's running there.",
+      },
+      diagram = table.concat({
+        "Rex for Mac ──┐",
+        "iPhone, iPad ─┼─▶ Rex server ─▶ shells",
+        "rex command ──┘   (this Mac)",
+      }, "\n") },
+    { id = "status", kind = "type", title = "Ask the server about itself", cli = "rex server status", reads = true,
+      done_title = "Checked on the server",
+      why = "rex server status is the server's own report on itself.",
+      learn = "Its version, how many sessions it runs, and where it listens: a socket on this Mac, and your tailnet if Tailscale is on.",
+      habit = "Something odd? rex server status first: it shows whether you're talking to the server you think you are.",
+      hint = "Type it in a pane in this session and press ⏎.",
+      pass = function(ctx) return check.output_has(ctx, "listener:") end },
+    { id = "clients", kind = "type", title = "See who's connected", cli = "rex client ls", reads = true,
+      done_title = "Listed the clients",
+      why = "rex client ls lists the programs connected to the server right now.",
+      learn = "The app is one client. Each rex command you run is another, for as long as it runs. A phone or a script would show up on this list too.",
+      hint = "client, then ls.",
+      pass = function(ctx) return check.output_has(ctx, "PRINCIPAL") end },
+    { id = "why_split", kind = "read", read = true, title = "Why it's built this way",
+      body = {
+        "Because your programs live on the server, clients can come and go: quit the app, pick up on another device, or let a script drive, and the work carries on.",
+        "One thing does end everything: rex server stop ends every program in every session. Only run it on purpose.",
+      } },
+  },
+  quiz = {
+    { id = "server.where", taught = "two_halves", chapter = "07-server", format = "predict",
+      prompt = "You start a build in a Rex pane. Where does it actually run?",
+      choices = { "On the Rex server", "Inside the app's window", "In the cloud", "In the rex command" }, correct = 1,
+      why = "The server runs every program; the app shows them." },
+    { id = "server.status", taught = "status", chapter = "07-server", format = "choice",
+      prompt = "Which command shows the server's version and where it's listening?",
+      choices = { "rex server status", "rex ls", "rex client ls", "rex hosts" }, correct = 1,
+      why = "rex server status reports on the server itself; rex ls lists its sessions." },
+    { id = "server.clients", taught = "clients", chapter = "07-server", format = "choice",
+      prompt = "Which command lists the apps and tools connected to the server?",
+      choices = { "rex client ls", "rex server status", "rex ls", "rex hosts" }, correct = 1,
+      why = "Clients are the programs connected to a server: the app, rex commands, scripts." },
+    { id = "server.stop", taught = "why_split", chapter = "07-server", format = "predict",
+      prompt = "What does rex server stop do to the programs in your sessions?",
+      choices = { "Ends them all", "Nothing", "Pauses them", "Moves them to another server" }, correct = 1,
+      why = "Quitting the app stops nothing; stopping the server ends every program in it." },
+    { id = "server.fix", taught = "status", chapter = "07-server", format = "fix",
+      prompt = "You want to know whether Tailscale is on for this server. rex status fails. What works?",
+      choices = { "rex server status", "rex ls --tailscale", "rex client ls", "rex hosts check" }, correct = 1,
+      why = "rex server status lists where the server listens, including your tailnet." },
+  },
+  practice = { title = "checking on your server", lines = {
+    "rex server status: its version, its sessions, where it listens.",
+    "rex client ls: who's connected right now.",
+    "Quit the app whenever you like. rex server stop only when you mean to end everything.",
+  } },
+  reflect = { mastered = { "the server runs everything; apps are clients", "rex server status", "rex client ls" } },
+}

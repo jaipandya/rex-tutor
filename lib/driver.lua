@@ -1,0 +1,881 @@
+-- Runs the coach: owns the current chapter flow, performs its effects through `io` (lib/rexio or
+-- the test fake), and handles overlays (notices, menu, skill map) and review mode.
+local flow = require("lib.flow")
+local leitner = require("lib.leitner")
+local layout = require("lib.layout")
+local store_mod = require("lib.store")
+local check = require("lib.check")
+
+local driver = {}
+local D = {}
+D.__index = D
+
+-- Chapters grouped by topic on the map.
+local TIER_NAMES = { [0] = "Introduction", "Getting around", "Sessions and running things", "Rex everywhere", "Make Rex yours" }
+local REVIEW_MAX = 8
+
+-- Where the floating coach first appears in a tab: [x, y, w, h] as fractions of the window.
+driver.VIEWER_BOUNDS = { 0.6, 0.03, 0.38, 0.8 }
+
+-- opts: {io, store, chapters, save = fn(store), now = fn() -> seconds, labels, bell = fn(), notice = string|nil,
+--        viewer = {command = argv} (float a coach viewer in the lab's active tab)}
+function driver.new(opts)
+  local d = setmetatable({ io = opts.io, store = opts.store, chapters = opts.chapters, opts = opts,
+    fx = {}, items_by_id = {}, now = opts.now or os.time, last_pane = {},
+    signals = { wider = 0, narrower = 0, font_bigger = 0, font_smaller = 0 } }, D)
+  for _, ch in ipairs(d.chapters) do
+    for _, item in ipairs(ch.quiz or {}) do d.items_by_id[item.id] = item end
+  end
+  return d
+end
+
+function D:add_items(items)
+  for _, item in ipairs(items) do self.items_by_id[item.id] = item end
+end
+
+function D:chapter_index(id)
+  for i, ch in ipairs(self.chapters) do if ch.id == id then return i end end
+  return 1
+end
+
+function D:start()
+  local s = self.store
+  self.started_at = self.now()
+  self.ids = self.io.ensure_sessions(s, self.opts.labels)
+  self.app_pids = self.io.app_pids()
+  self.idx = self:chapter_index(s.chapter)
+  if self.opts.viewer then self:follow(self.io.view(self.ids.lab)) end
+  if self.opts.notice then self.overlay = { mode = "notice", kind = "info", title = "Heads up", text = self.opts.notice } end
+  self:new_flow()
+  if s.phase == "done" then
+    self.all_done = true
+    self.overlay = self:finale_model()
+  end
+  self:sync_do()
+end
+
+-- The quiz runner on screen right now (chapter quiz, warm-up or review), if any.
+function D:active_runner()
+  if self.review then return self.review end
+  local f = self.flow
+  if f and f.runner and ((f.phase == "quiz" and not f.quiz_intro) or f.phase == "warmup") then return f.runner end
+  return nil
+end
+
+-- The "show me" question on screen (answered by doing it in the lab), if any.
+function D:show_me()
+  local rn = (not self.overlay) and self:active_runner() or nil
+  if rn and not rn:done() and rn.phase == "answer" and rn:item().format == "do" then return rn, rn:item() end
+  return nil
+end
+
+-- Note where the lab stands when a show-me question appears: only a change from here answers it.
+function D:sync_do()
+  local rn, item = self:show_me()
+  if not rn then return end
+  local key = rn:state_key()
+  if rn.do_key == key then return end
+  rn.do_key = key
+  local view = self.io.view(self.ids.lab)
+  rn.do_snap = check.measure({ view = view, lab = self.fx }, item.measure)
+  rn.do_zoomed = {}
+  for _, w in ipairs(view.windows or {}) do if w.zoomed_block_id then rn.do_zoomed[w.window_id] = true end end
+end
+
+-- Did the learner just do what the show-me question asked?
+function D:check_do(view, client)
+  local rn, item = self:show_me()
+  if not rn or rn.do_snap == nil then return end
+  local now = check.measure({ view = view, lab = self.fx }, item.measure)
+  local via = self.flow.engine:via(nil, client)
+  if now > rn.do_snap and (not item.via or item.via == via) then
+    rn:did(true)
+    if item.undo == "unzoom" then
+      -- Never undo what the learner did behind their back: say how to zoom back out, and notice.
+      rn.unzoom_watch = {}
+      for _, w in ipairs(view.windows or {}) do
+        if w.zoomed_block_id and not (rn.do_zoomed or {})[w.window_id] then rn.unzoom_watch[w.window_id] = true end
+      end
+      rn.note = item.via == "cli" and "You're zoomed in. Run rex zoom --off, or press ⇧⌘↩, to zoom back out."
+        or "You're zoomed in. Press ⇧⌘↩ again to zoom back out."
+    end
+    if self.flow.phase == "quiz" and rn == self.flow.runner then self.store.quiz_i = rn.i + 1 end
+    if self.opts.save then self.opts.save(self.store) end
+  else
+    rn.do_snap = math.min(rn.do_snap, now) -- undoing it and doing it again counts
+  end
+end
+
+
+-- Is this process the Mac app? Re-read the client list (at most every 2 s) when we meet an unknown
+-- pid, so a restarted app is recognised (Review: I5).
+function D:is_app(pid)
+  if not pid then return false end
+  if self.app_pids[pid] then return true end
+  local now = os.time()
+  if not self.pids_at or now - self.pids_at >= 2 then
+    self.pids_at = now
+    local fresh = self.io.app_pids()
+    for k in pairs(self.app_pids) do self.app_pids[k] = nil end
+    for k, v in pairs(fresh) do self.app_pids[k] = v end
+  end
+  return self.app_pids[pid] == true
+end
+
+-- The tab the learner is looking at: where the tutor floats (see D:follow), else the active tab.
+function D:app_tab(view)
+  local wid = self.app_window
+  if wid and layout.window(view, wid) then return wid end
+  return view.active_window_id
+end
+
+-- Does the app show this tab? The app claims the panes of the tab it shows. A tab a rex command
+-- made active (rex run, rex window new) isn't shown, so nothing claims its panes.
+function D:shown_by_app(view, window_id)
+  local w = window_id and layout.window(view, window_id)
+  for _, b in ipairs(w and w.layers and w.layers[1] and w.layers[1].blocks or {}) do
+    if b.owner and self:is_app(self.io.client_pid(b.owner)) then return true end
+  end
+  return false
+end
+
+-- Keep the tutor in the tab the learner is looking at: the server's active tab, once the app has
+-- claimed a pane in it. If the tutor is gone (closed with its tab, or handed focus back), it floats
+-- again in that tab, at the size and place the learner last gave it.
+function D:follow(view)
+  if not self.opts.viewer or not view then return end
+  local s = self.store
+  s.viewer = s.viewer or {}
+  local v = s.viewer
+  local w, layer = layout.find_block(view, v.block)
+  if layer and layer.bounds then v.bounds = layer.bounds end
+  local active = view.active_window_id
+  local home = (w and w.window_id) or (self.app_window and layout.window(view, self.app_window) and self.app_window)
+  local target = active
+  if home and home ~= active and not self:shown_by_app(view, active) then
+    target = home -- the app isn't showing the new tab (a rex command made it active): stay
+    if self.logged_stay ~= active then self.logged_stay = active; self:log("follow: staying; no pane claimed by the app in " .. tostring(active)) end
+  end
+  local aw = target and layout.window(view, target)
+  if not aw then return end
+  self.app_window = target
+  if aw.focused_block_id and layout.rects(aw)[aw.focused_block_id] then self.last_pane[target] = aw.focused_block_id end
+  if w and w.window_id == target then return false end
+  if w then pcall(self.io.close_owned, s, "block", v.block) end
+  local ok, id = pcall(self.io.new_floating, s, self.ids.lab, target, v.bounds or driver.VIEWER_BOUNDS,
+    { label = "Tutor", command = self.opts.viewer.command })
+  if ok then
+    v.block, v.window = id, target
+    self.focused = false -- a new window starts without focus
+    if self.opts.save then self.opts.save(s) end
+  end
+  return true -- the tutor moved: views fetched before this are out of date
+end
+
+-- (Kept for the coach's timer; following is decided as events arrive.)
+function D:settle() end
+
+-- Keys pressed while the tutor has focus land in the tutor's own window. The tutor can't move the
+-- app's focus (the app keeps its own), but it can see the result: a split or zoom of its window
+-- is undone and done to the pane the learner was last working in, with a note saying so.
+function D:redirect(view)
+  local v = self.store.viewer
+  if not (self.opts.viewer and v and v.block) then return end
+  local w, layer = layout.find_block(view, v.block)
+  if not w then return end
+  local target = self.last_pane[w.window_id]
+  if not (target and layout.rects(w)[target]) then target = nil; for id in pairs(layout.rects(w)) do target = id break end end
+  local note
+  local stray = {}
+  for _, b in ipairs(layer.blocks or {}) do if b.block_id ~= v.block then stray[#stray + 1] = b.block_id end end
+  if #stray > 0 and layer.kind ~= "tiled" then
+    local dir, sp = "right", layer.layout and layer.layout.split
+    if sp then
+      local viewer_first = sp.before and sp.before.block_id == v.block
+      if sp.direction == "vertical" then dir = viewer_first and "below" or "above"
+      else dir = viewer_first and "right" or "left" end
+    end
+    for _, id in ipairs(stray) do
+      self.store.owned.blocks[id] = true
+      pcall(self.io.close_owned, self.store, "block", id)
+    end
+    if target then
+      pcall(self.io.make_fixture, self.store, self.ids.lab, { { name = "_split", kind = "split", anchor_id = target, dir = dir } })
+    end
+    note = "That split landed in my window, so I made it in your pane instead. Click one of your panes to type there."
+  end
+  if w.zoomed_block_id == v.block then
+    pcall(self.io.unzoom, self.store, self.ids.lab, w.window_id)
+    if target then pcall(self.io.zoom, self.store, self.ids.lab, target, true) end
+    note = "That zoom landed on my window, so I zoomed your pane instead. Click one of your panes to type there."
+  end
+  if note and self.flow then self.flow.message = note end
+  return note ~= nil
+end
+
+-- ⌥⌘↩ pressed while the tutor has focus could dock it into the layout. Float it again and say so.
+function D:refloat(view)
+  local v = self.store.viewer
+  if not (self.opts.viewer and v and v.block) then return false end
+  local w, layer = layout.find_block(view, v.block)
+  if not (w and layer and layer.kind ~= "floating") then return false end
+  pcall(self.io.close_owned, self.store, "block", v.block)
+  local ok, id = pcall(self.io.new_floating, self.store, self.ids.lab, w.window_id, v.bounds or driver.VIEWER_BOUNDS,
+    { label = "Tutor", command = self.opts.viewer.command })
+  if ok then v.block, v.window = id, w.window_id; if self.opts.save then self.opts.save(self.store) end end
+  if self.flow then self.flow.message = "That docked me into the layout, so I've made myself floating again. Click one of your panes first." end
+  return true
+end
+
+-- ⌥⌘M pressed while the tutor has focus minimises the tutor. Put it back and say so.
+function D:unminimize(view)
+  local v = self.store.viewer
+  if not (self.opts.viewer and v and v.block and self.io.set_layer_state) then return false end
+  local _, layer = layout.find_block(view, v.block)
+  if not (layer and layer.state == "minimized") then return false end
+  pcall(self.io.set_layer_state, self.store, self.ids.lab, layer.layer_id, "normal")
+  if self.flow then self.flow.message = "That minimized me, so I've put myself back. Click one of your panes first, then try again." end
+  return true
+end
+
+function D:new_flow()
+  -- A chapter's files (scripts to run, a practice config) go into the tutor's state folder.
+  local ch = self.chapters[self.idx]
+  if ch and ch.files and self.opts.write_file then
+    for name, src in pairs(ch.files) do pcall(self.opts.write_file, name, src) end
+  end
+  local io = self.io
+  if self.store.phase == "done" then
+    -- Everything is finished: keep a harmless flow for the header, but don't restart anything.
+    self.flow = flow.new(self.chapters[self.idx], self.store, { lab_session = self.ids.lab, coach_session = self.ids.coach,
+      app_pids = self.app_pids, client_pid = function() return nil end, now = self.now, items_by_id = self.items_by_id })
+    self.flow.phase = "celebrate"
+    return
+  end
+  self.flow = flow.new(self.chapters[self.idx], self.store, {
+    lab_session = self.ids.lab, coach_session = self.ids.coach, app_pids = self.app_pids,
+    is_app = function(pid) return self:is_app(pid) end,
+    client_pid = function(cid) return io.client_pid(cid) end, now = self.now,
+    items_by_id = self.items_by_id, chapter_n = self.idx, shuffle = self.opts.shuffle,
+  })
+  self:run(self.flow:start())
+end
+
+function D:ctx(ev, view)
+  local io, store = self.io, self.store
+  view = view or io.view(self.ids.lab)
+  self.last_view = view
+  return { view = view, ev = ev, lab = self.fx, signals = self.signals, output = self.read_out or "", outputs = self.read_by or {},
+    viewer = store.viewer and store.viewer.block, files = self.opts.files_dir,
+    -- The name of the tab the learner is in (where the tutor floats), to say exactly where to type.
+    -- Tabs never named get "Window 1a2b3c4d" labels: those aren't worth showing.
+    tab_name = (function()
+      local w = layout.window(view, self:app_tab(view))
+      local label = w and w.label
+      if label and label ~= "" and not label:match("^Window %x+$") then return label end
+      return nil
+    end)(),
+    other_session = function() return io.other_session and io.other_session(store) or nil end,
+    sessions = function() return io.list_sessions and io.list_sessions() or {} end,
+    own_session = function(role, id)
+      io.own_session(store, role, id)
+      if self.opts.save then self.opts.save(store) end
+    end,
+    owned_session = function(role) return store.owned.sessions[role] end }
+end
+
+function D:build(key, spec, add)
+  local s, io = self.store, self.io
+  if key == "main" and not add then
+    -- Tidy up practice tabs from an earlier run of this coach (only ones it owns).
+    for wid in pairs(s.owned.windows) do pcall(io.close_owned, s, "window", wid) end
+    self.fx = {}
+  end
+  local ids = io.make_fixture(s, self.ids.lab, spec)
+  for k, v in pairs(ids) do self.fx[k] = v end
+end
+
+-- Recreate only the named fixture panes. A pane whose tab still exists comes back as a split in
+-- that tab, so the learner's own panes and the tab itself are kept.
+function D:rebuild(key, names)
+  local specs = (key == "boss") and self.flow.ch.boss.fixture or (self.flow.ch.fixture or {})
+  local view = self.io.view(self.ids.lab)
+  local want = {}
+  for _, n in ipairs(names) do want[n] = true end
+  local out = {}
+  for _, f in ipairs(specs) do
+    if want[f.name] then
+      local anchor
+      if f.kind == "window" then
+        for _, w in ipairs(view.windows or {}) do
+          if f.window_label and w.label == f.window_label then
+            for id in pairs(require("lib.layout").rects(w)) do anchor = id break end
+          end
+        end
+      else
+        anchor = self.fx[f.of]
+      end
+      if anchor then
+        out[#out + 1] = { name = f.name, kind = "split", anchor_id = anchor, dir = f.dir or "right",
+          ratio = f.ratio, label = f.label, command = f.command }
+      else
+        out[#out + 1] = f
+      end
+    end
+  end
+  local ids = self.io.make_fixture(self.store, self.ids.lab, out)
+  for k, v in pairs(ids) do self.fx[k] = v end
+end
+
+function D:run(effects)
+  for _, e in ipairs(effects or {}) do
+    if e.type == "fixture" then
+      local kept = false
+      if e.reuse and self.store.fx then
+        local names = {}
+        for _, f in ipairs(e.spec) do names[f.name] = self.store.fx[f.name] end
+        local ok = true
+        for _, f in ipairs(e.spec) do if not names[f.name] then ok = false end end
+        if ok and #self.io.missing(self.store, self.io.view(self.ids.lab), names) == 0 then
+          for k, v in pairs(names) do self.fx[k] = v end
+          kept = true
+        end
+      end
+      if not kept then self:build(e.key, e.spec, e.add) end
+      self.store.fx = {}
+      for k, v in pairs(self.fx) do self.store.fx[k] = v end
+    elseif e.type == "boss_start" then
+      self.flow.boss_known = {}
+      for _, w in ipairs(self.io.view(self.ids.lab).windows or {}) do self.flow.boss_known[w.window_id] = true end
+    elseif e.type == "advance" then
+      local nxt = self.chapters[self.idx + 1]
+      local s = self.store
+      if nxt then s.chapter, s.step, s.phase = nxt.id, 1, "intro" else s.phase = "done" end
+      s.quiz_i, s.fx = nil, nil
+    elseif e.type == "arm" then
+      self:run(self.flow:arm(self:ctx(nil)))
+    elseif e.type == "demo" then
+      local ok, err = pcall(e.step.demo, self.io, self.fx, self.ids.lab, self.store)
+      if not ok then self.flow.message = "(demo couldn't run: " .. tostring(err) .. ")" end
+    elseif e.type == "save" then
+      if self.opts.save then self.opts.save(self.store) end
+    elseif e.type == "status" then
+      self.io.status(e.state, e.msg)
+    elseif e.type == "log" then
+      self:log(e.line)
+    elseif e.type == "bell" then
+      if self.opts.bell then self.opts.bell() end
+    elseif e.type == "finished" then
+      if self.idx < #self.chapters then
+        -- One tutorial, no choices: the next chapter just follows.
+        self.idx = self.idx + 1
+        self:new_flow()
+      else
+        self.all_done = true
+        self.overlay = self:finale_model()
+      end
+    end
+  end
+  self:sync_do()
+end
+
+
+
+local function typing(self)
+  local f = self.review or (self.flow and self.flow.runner and (self.flow.phase == "quiz" or self.flow.phase == "warmup") and self.flow.runner)
+  return f and f.phase == "answer" and f:item().format == "recall"
+end
+
+function D:quit_now()
+  local v = self.store.viewer
+  if v and v.block then
+    pcall(self.io.close_owned, self.store, "block", v.block)
+    v.block, v.window = nil, nil
+  end
+  if self.opts.save then self.opts.save(self.store) end
+  self.quit = true
+end
+
+-- Jump to the start of a chapter (menu → c, or the palette's "Reset to…"). XP and stars stay.
+function D:go_to(id)
+  local idx
+  for i, ch in ipairs(self.chapters) do if ch.id == id then idx = i end end
+  if not idx then return false end
+  store_mod.go_to(self.store, id)
+  self.idx, self.all_done, self.review, self.overlay = idx, false, nil, nil
+  self:new_flow()
+  if self.opts.save then self.opts.save(self.store) end
+  return true
+end
+
+-- A command from outside the coach (the palette writes it to the state dir): "goto <chapter id>"
+-- or "close".
+function D:command(line)
+  -- "close": the palette's Close Tutor. Progress is saved; the coach then closes everything.
+  if (line or ""):match("^%s*close%s*$") then self:quit_now(); return true end
+  local id = (line or ""):match("^%s*goto%s+(%S+)")
+  if not id then return false end
+  return self:go_to(id)
+end
+
+function D:choose_model()
+  local list = {}
+  for i, ch in ipairs(self.chapters) do
+    list[i] = { key = string.char(96 + i), title = ch.title, tier = ch.tier, stars = self.store.stars[ch.id] or 0,
+      done = self.store.stars[ch.id] ~= nil,
+      current = (i == self.idx and not self.all_done) }
+  end
+  return { mode = "choose", chapters = list }
+end
+
+function D:start_review()
+  local due = leitner.due(self.store, #self.store.done_chapters)
+  local items = {}
+  for _, id in ipairs(due) do
+    if self.items_by_id[id] then items[#items + 1] = self.items_by_id[id] end
+    if #items >= REVIEW_MAX then break end
+  end
+  if #items == 0 then
+    self.overlay = { mode = "notice", kind = "info", title = "Review", text = "Nothing due — nice!" }
+    return
+  end
+  self.overlay = nil
+  self.review = flow.runner(items, self.store, { shuffle = self.opts.shuffle })
+end
+
+-- What the learner has to do in their own pane right now, if anything: a step, a show-me question
+-- or the final challenge. nil while the tutor itself wants keys (intro, questions, menus).
+function D:pane_task()
+  if self.overlay then return nil end
+  local m = self.review and self.review:model() or self.flow:model()
+  -- Reading pages, and steps confirmed with ⏎ (⌘K away and back, the font size), want the next
+  -- key in the tutor, so they keep focus there.
+  local s = m.mode == "step" and m.step
+  if s and not (s.read or s.self_report or s.demo) then return "step:" .. tostring(s.id) end
+  if m.mode == "boss" then return "boss" end
+  if m.mode == "quiz" and m.phase == "answer" and m.item and m.item.format == "do" then
+    return "do:" .. tostring(m.item.id) .. ":" .. tostring(m.n)
+  end
+end
+
+-- A key reached the tutor, so the app's keyboard focus is in the tutor. If that key brought up
+-- something to do in the learner's pane, give focus back so their next shortcut lands there.
+function D:key(k)
+  -- Focus reports from the tutor's window: where the learner's keys go now. Not a key press.
+  if k == "focus_in" or k == "focus_out" then
+    self.focused = (k == "focus_in")
+    return
+  end
+  self.focused = true -- a key reached the tutor, so it has the keyboard (even if a report was missed)
+  local before = self:pane_task()
+  self:key_inner(k)
+  self:sync_do()
+  local after = self:pane_task()
+  if after and after ~= before and not self.quit then self:hand_back() end
+end
+
+-- The app keeps its own focus: it ignores server-side focus moves and refuses outside actions
+-- unless Remote Control is on. But it must follow when its focused pane goes away. So the tutor
+-- closes its window and floats a new one, unfocused, in the same place; focus falls back to the
+-- learner's pane in that tab.
+function D:hand_back()
+  local v = self.store.viewer
+  if not (self.opts.viewer and v and v.block) then return end
+  local ok_v, view = pcall(self.io.view, self.ids.lab)
+  if not ok_v then return end
+  -- A key only reaches the tutor when focus is in it, so don't rely on the server seeing that.
+  local w = layout.find_block(view, v.block)
+  local seen = w and (w.focused_block_id == v.block and "tutor" or tostring(w.focused_block_id)) or "?"
+  pcall(self.io.close_owned, self.store, "block", v.block)
+  v.block, v.window = nil, nil
+  ok_v, view = pcall(self.io.view, self.ids.lab)
+  if ok_v then
+    self:follow(view)
+    local aw = layout.window(view, view.active_window_id)
+    self:log("hand_back: focus was " .. seen .. ", now " .. tostring(aw and aw.focused_block_id))
+  end
+end
+
+function D:log(line)
+  if self.opts.log then pcall(self.opts.log, line) end
+end
+
+function D:key_inner(k)
+  local ov = self.overlay
+  if ov then
+    if ov.mode == "finale" then
+      -- Everything's done: the finale offers what's left to do instead of a Continue to nowhere.
+      if k == "r" then self:start_review()
+      elseif k == "c" then self.overlay = self:choose_model()
+      elseif k == "q" then self.overlay = { mode = "notice", kind = "quit", title = "Close the tutor?",
+        text = "Your progress is saved: start again any time from ⇧⌘P, Tutor." } end
+      return
+    end
+    if ov.mode == "choose" then
+      local i = #k == 1 and (k:byte() - 96) or nil
+      if i and self.chapters[i] then self:go_to(self.chapters[i].id)
+      elseif k == "enter" then self.overlay = nil end
+    elseif ov.mode == "menu" then
+      if k == "enter" then self.overlay = nil
+      elseif k == "c" then self.overlay = self:choose_model()
+      elseif k == "r" then self:start_review()
+      elseif k == "p" then self.overlay = self:map_model()
+      elseif k == "q" then self:quit_now() end
+    elseif ov.mode == "notice" and ov.kind == "quit" then
+      if k == "q" then self:quit_now() elseif k == "enter" then self.overlay = nil end
+    elseif ov.mode == "notice" and ov.kind == "missing_fixture" then
+      if k == "enter" then
+        self.overlay = nil
+        if ov.names then
+          self:rebuild(ov.key, ov.names)
+        else
+          self:build(ov.key, ov.key == "boss" and self.flow.ch.boss.fixture or self.flow.ch.fixture)
+        end
+        if ov.key == "main" then self:run({ { type = "arm" } }) end
+      elseif k == "s" then
+        self.overlay = nil
+        self:run(self.flow:skip_step())
+      end
+    elseif k == "enter" then
+      self.overlay = nil
+    end
+    return
+  end
+  if self.review then
+    if self.review:key(k) then
+      self.review = nil
+      if self.opts.save then self.opts.save(self.store) end
+    end
+    return
+  end
+  if k == "m" and not typing(self) then
+    self.overlay = { mode = "menu", due = #leitner.due(self.store, #self.store.done_chapters) }
+    return
+  end
+  if k == "q" and not typing(self) then
+    self.overlay = { mode = "notice", kind = "quit", title = "Close the tutor?",
+      text = "This closes the Tutor session. Your progress is saved: start again any time from ⇧⌘P, Tutor." }
+    return
+  end
+  self:run(self.flow:key(k))
+end
+
+-- One event (tests, simple callers) is a burst of one.
+function D:event(session_id, client_id, ev)
+  local b = { types = {}, owners = {}, client = client_id, primary = ev or {} }
+  if ev and ev.type then b.types[ev.type] = true end
+  if ev and ev.type == "block_owner_changed" then
+    local p = ev.payload or ev
+    b.owners[1] = { block_id = p.block_id, owner = p.owner, reason = p.reason }
+  end
+  return self:burst(session_id, b)
+end
+
+-- Does the current step want this server event? Checked before anything is fetched, so the
+-- endless CLI clients joining and leaving on a busy Mac cost nothing.
+function D:wants_server(name, ev)
+  local f = self.flow
+  if not f or f.phase ~= "steps" or self.overlay then return false end
+  local st = f.engine:current()
+  if not (st and st.server and st.server[name]) then return false end
+  if name == "client_joined" then
+    local p = ev and (ev.payload or ev) or {}
+    local c = p.client or (ev and ev.client) or {}
+    return c.info ~= nil and c.info.kind == "app"
+  end
+  return true
+end
+
+function D:server_event(name, ev)
+  if not self:wants_server(name, ev) then return end
+  if name == "client_joined" then self.pids_at = nil end -- a new app process: re-read who's the app
+  local ctx = self:ctx(nil)
+  ctx.server_ev = { type = name, payload = ev and (ev.payload or ev) or {} }
+  ctx.via = (name == "client_joined") and "app" or nil
+  self:run(self.flow:event(ctx, self.ids.lab, nil))
+end
+
+function D:wants(session_id)
+  return self.flow ~= nil and self.flow:wants(session_id)
+end
+
+function D:burst(session_id, b)
+  if not self.flow:wants(session_id) then return end
+  local ev = b.primary
+  if session_id == self.ids.coach then
+    self:run(self.flow:event({ ev = ev, types = b.types }, session_id, b.client))
+    return
+  end
+  if b.types.session_destroyed then
+    -- The learner deleted the whole lab session: make a new one and offer to rebuild.
+    self.ids = self.io.ensure_sessions(self.store, self.opts.labels)
+    self.flow.opts.lab_session = self.ids.lab
+    self.flow.engine.opts.lab_session = self.ids.lab
+    for wid in pairs(self.store.owned.windows) do self.store.owned.windows[wid] = nil end
+    self.store.fx = nil
+    self.overlay = { mode = "notice", kind = "missing_fixture", key = self.flow.phase == "boss" and "boss" or "main",
+      title = "The Tutor session was deleted", text = "I made a fresh one. Press ⏎ to rebuild the practice panes." }
+    if self.opts.save then self.opts.save(self.store) end
+    return
+  end
+  local view = self.io.view(self.ids.lab)
+  if self:follow(view) then view = self.io.view(self.ids.lab) end
+  if self:refloat(view) then view = self.io.view(self.ids.lab) end
+  if self:redirect(view) then view = self.io.view(self.ids.lab) end
+  if self:unminimize(view) then view = self.io.view(self.ids.lab) end
+  self.last_view = view
+  local rn = self:active_runner()
+  if rn and rn.unzoom_watch then
+    local still = false
+    for _, w in ipairs(view.windows or {}) do if rn.unzoom_watch[w.window_id] and w.zoomed_block_id then still = true end end
+    if not still then rn.unzoom_watch = nil; if rn.note then rn.note = "Zoomed back out." end end
+  end
+  if self:show_me() then
+    self:check_do(view, b.client)
+    self:sync_do()
+    return
+  end
+  local needed = self.flow:needed()
+  if #needed == 0 and self.flow.phase ~= "steps" and self.flow.phase ~= "boss" then return end
+  local ctx = self:ctx(ev, view)
+  ctx.types = b.types
+  local owners, app_claim = {}, false
+  for _, o in ipairs(b.owners or {}) do
+    local app = o.owner ~= nil and self:is_app(self.io.client_pid(o.owner))
+    owners[#owners + 1] = { block_id = o.block_id, app = app }
+    if app then app_claim = true end
+  end
+  ctx.owners = owners
+  -- Credit the app via an owner claim only when no client acted in this burst (Review: I4).
+  if app_claim and not b.client then ctx.via = "app" end
+  if #needed > 0 and not self.overlay then
+    local subset = {}
+    for _, name in ipairs(needed) do if self.fx[name] then subset[name] = self.fx[name] end end
+    local miss = self.io.missing(self.store, ctx.view, subset)
+    if #miss > 0 then
+      local key = (miss[1] == "BOSS") and "boss" or "main"
+      self.overlay = { mode = "notice", kind = "missing_fixture", key = key, names = miss, title = "A practice pane was closed",
+        text = "Pane " .. table.concat(miss, ", ") .. " was closed. This step needs it." }
+      return
+    end
+  end
+  self:run(self.flow:event(ctx, session_id, b.client))
+end
+
+-- Called about once a second. If after 3 s no app is showing the coach (neither the floating
+-- coach in the lab nor its own session), say where to find it.
+function D:tick()
+  if not self.ids or self.coach_seen or self.now() - (self.started_at or 0) < 3 then return end
+  local function owner_in(sid, bid)
+    if not (sid and bid) then return nil end
+    local _, _, b = layout.find_block(self.io.view(sid), bid)
+    return b and b.owner
+  end
+  if not self.opts.viewer then return end
+  local o = owner_in(self.ids.lab, self.store.viewer and self.store.viewer.block)
+  local seen = o ~= nil and self:is_app(self.io.client_pid(o))
+  if seen then
+    self.coach_seen = true
+    self.banner = nil
+  else
+    -- A banner, not a notice: it must never swallow the learner's keys.
+    self.banner = "👋 I'm in the " .. ((self.opts.labels and self.opts.labels.lab) or "Tutor") ..
+      " session: press ⌘K and choose it."
+  end
+end
+
+-- What each part of the course leaves you able to do, for the finale.
+local PART_WINS = {
+  [1] = "Split, zoom and arrange panes and tabs, and find anything with ⇧⌘P",
+  [2] = "Run, steer and read programs in any session",
+  [3] = "Work on other machines, and alongside AI agents",
+  [4] = "Script Rex: layouts, your own actions, events",
+}
+
+-- The course is done: a celebration, what the learner can do now, and what's next.
+function D:finale_model()
+  local minutes, parts, seen, measured, all_timed = 0, {}, {}, 0, true
+  local timings = self.store.timings or {}
+  for _, c in ipairs(self.chapters) do
+    minutes = minutes + (c.minutes or 0)
+    if timings[c.id] then measured = measured + timings[c.id] else all_timed = false end
+    local tier = c.tier or 1
+    if PART_WINS[tier] and not seen[tier] then seen[tier] = true; parts[#parts + 1] = PART_WINS[tier] end
+  end
+  -- Every chapter timed? Then say how long it really took, not the estimate.
+  return { mode = "finale", chapters = #self.chapters, minutes = all_timed and math.floor(measured / 60 + 0.5) or minutes,
+    measured = all_timed or nil, wins = parts }
+end
+
+function D:map_model()
+  local tiers = {}
+  for i, ch in ipairs(self.chapters) do
+    local tier = ch.tier or 1
+    if tier == 0 then tier = 0 end
+    tiers[tier] = tiers[tier] or { name = TIER_NAMES[tier] or ("Tier " .. tier), chapters = {} }
+    local list = tiers[tier].chapters
+    list[#list + 1] = { title = ch.title, stars = self.store.stars[ch.id] or 0, done = self.store.stars[ch.id] ~= nil,
+      current = (i == self.idx and not self.all_done), locked = i > self.idx }
+  end
+  local out = {}
+  for i = 0, #TIER_NAMES do
+    if tiers[i] then
+      out[#out + 1] = tiers[i]
+    elseif i > 0 then
+      out[#out + 1] = { name = TIER_NAMES[i] .. " (coming soon)", locked = true, chapters = {} }
+    end
+  end
+  return { mode = "map", tiers = out, finished = self.all_done or nil }
+end
+
+
+local function same_bounds(a, b)
+  if not (a and b) then return false end
+  for i = 1, 4 do if math.abs((a[i] or 0) - (b[i] or 0)) > 1e-4 then return false end end
+  return true
+end
+
+-- The tutor's window reported its size in columns and rows. Its bounds are fractions of the tab,
+-- so if they haven't moved, the window itself changed size:
+--   only the width: the sidebar was hidden or shown (or the window resized). The tutor resizes
+--     itself back to the learner's width, keeping its right edge where it was.
+--   both, the same way: the font got bigger or smaller.
+-- If the bounds moved and it wasn't the tutor, the learner resized it: that's its width now.
+-- Each change is counted in self.signals, which steps read (ctx.signals) to notice app-only actions.
+function D:viewer_size(cols, rows)
+  local v = self.store.viewer
+  if not (self.opts.viewer and v and v.block and cols and rows) then return end
+  local ok, view = pcall(self.io.view, self.ids.lab)
+  if not ok then return end
+  local w, layer = layout.find_block(view, v.block)
+  if not (w and layer and layer.bounds) then return end
+  local b, last = layer.bounds, self.size
+  self.size = { cols = cols, rows = rows, bounds = { b[1], b[2], b[3], b[4] }, window = w.window_id }
+  if not last or last.window ~= w.window_id then self.pref_cols = self.pref_cols or cols; return end
+  if not same_bounds(b, last.bounds) then
+    if not same_bounds(b, self.our_bounds) then self.pref_cols = cols end
+    self.our_bounds = nil
+    return
+  end
+  local sig = self.signals
+  if rows == last.rows and cols ~= last.cols then
+    if cols > last.cols then sig.wider = sig.wider + 1 else sig.narrower = sig.narrower + 1 end
+    if self.pref_cols and cols ~= self.pref_cols and self.io.resize_layer then
+      local nw = math.max(0.15, math.min(0.95, b[3] * self.pref_cols / cols))
+      local nx = math.max(0, math.min(1 - nw, b[1] + b[3] - nw))
+      self.our_bounds = { nx, b[2], nw, b[4] }
+      if pcall(self.io.resize_layer, self.store, self.ids.lab, layer.layer_id, self.our_bounds) then
+        v.bounds = self.our_bounds
+      end
+    end
+  elseif cols < last.cols and rows < last.rows then
+    sig.font_bigger = sig.font_bigger + 1
+  elseif cols > last.cols and rows > last.rows then
+    sig.font_smaller = sig.font_smaller + 1
+  else
+    return
+  end
+  -- An app-only change may finish a step (the sidebar, the font size).
+  if self.flow and self.flow.phase == "steps" and not self.overlay then
+    self:run(self.flow:event(self:ctx(nil, view), self.ids.lab, nil))
+  end
+end
+
+-- Steps that watch for a command's output (step.reads): typing makes no server event, but the
+-- tiled panes in the Tutor session are the tutor's own, so it reads what they print. Called about
+-- once a second. The first poll of a step notes where each pane's output stands; later polls
+-- collect only what was printed since, into ctx.output.
+function D:poll()
+  local f = self.flow
+  local st = f and f.phase == "steps" and not self.overlay and f.engine:current()
+  if not (st and st.reads and self.io.read_since) then self.read_step, self.read_out, self.read_by = nil, nil, nil; return end
+  local ok, view = pcall(self.io.view, self.ids.lab)
+  if not ok then return end
+  -- The panes in the learner's tab, and the chapter's own named panes wherever they are. Until the
+  -- tutor knows which tab the app shows, every pane.
+  local panes, seen = {}, {}
+  local aw = self.app_window and layout.window(view, self.app_window)
+  for _, w in ipairs(aw and { aw } or view.windows or {}) do
+    for id in pairs(layout.rects(w)) do panes[#panes + 1] = id; seen[id] = true end
+  end
+  for _, id in pairs(self.fx or {}) do if not seen[id] then panes[#panes + 1] = id; seen[id] = true end end
+  local fresh = self.read_step ~= st.id
+  if fresh then self.read_step, self.read_base, self.read_out, self.read_by = st.id, {}, "", {} end
+  local new = false
+  for _, id in ipairs(panes) do
+    local from = (not fresh) and self.read_base[id] or nil
+    local okr, text, total = pcall(self.io.read_since, self.store, self.ids.lab, id, from or 0)
+    if okr then
+      if from and total < from then from = 0 end -- cleared: start over
+      if from and text ~= "" then
+        self.read_out = (self.read_out .. text):sub(-8192)
+        self.read_by[id] = ((self.read_by[id] or "") .. text):sub(-8192)
+        new = true
+      end
+      self.read_base[id] = total
+    end
+  end
+  if not new then return end
+  -- A known message in the output (an error, say) gets a plain explanation on the step.
+  for _, r in ipairs(st.reacts or {}) do
+    if self.read_out:find(r.text, 1, true) then f.message = r.say end
+  end
+  self:run(f:event(self:ctx(nil, view), self.ids.lab, nil))
+end
+
+-- Is the learner in the pane this step happens in? Clicking a pane (in any tab) is reported to
+-- the server; clicking the tutor to read it doesn't count as leaving.
+function D:here(step)
+  local view, id = self.last_view, self.fx and self.fx[step.where.pane]
+  if not (view and id) then return false end
+  local w = layout.window(view, self:app_tab(view))
+  if not w then return false end
+  local focused = w.focused_block_id
+  local v = self.store.viewer
+  if v and focused == v.block then focused = self.last_pane[w.window_id] end
+  return focused == id
+end
+
+function D:model()
+  local m = self.overlay or (self.review and self.review:model()) or self.flow:model()
+  local ch = self.chapters[self.idx]
+  m.chapter_title, m.chapter_n = ch.title, self.idx - 1
+  if m.mode == "finale" then m.chapter_title = "Rex tutorial" end
+  m.steps_done, m.steps_total = self.flow:progress()
+  m.banner = self.banner
+  m.focused = self.focused == true
+  if m.mode == "step" and m.step and m.step.where then m.here = self:here(m.step) end
+  if m.mode == "intro" then m.course = self:course_model(); m.keyboard = driver.keyboard_note(self.opts.keyboard) end
+  return m
+end
+
+-- Shortcuts are shown as on a US keyboard. For another macOS layout (its input source ID, like
+-- com.apple.keylayout.German), the name to mention; nil for US-style layouts or when unknown.
+function driver.keyboard_note(id)
+  if not id or id == "" then return nil end
+  local name = id:match("keylayout%.(.+)$") or id
+  for _, us in ipairs({ "^US", "^ABC", "^British", "^Australian", "^Irish", "^Canadian$" }) do
+    if name:match(us) then return nil end
+  end
+  return (name:gsub("%-", " "))
+end
+
+-- Where this chapter sits in the course, for its first screen: its part (tier), the part's chapters
+-- (done, this one, to come) and how many chapters of the whole course are done.
+function D:course_model()
+  local ch = self.chapters[self.idx]
+  local tier = ch.tier or 1
+  local list, done, parts = {}, 0, 0
+  for i, c in ipairs(self.chapters) do
+    local finished = self.store.stars[c.id] ~= nil
+    if finished then done = done + 1 end
+    if (c.tier or 1) > parts then parts = c.tier or 1 end
+    if (c.tier or 1) == tier then
+      list[#list + 1] = { title = c.title, done = finished, current = (i == self.idx), minutes = c.minutes }
+    end
+  end
+  return { name = TIER_NAMES[tier] or ("Part " .. tier), part = tier, parts = parts, chapters = list,
+    done = done, total = #self.chapters }
+end
+
+return driver

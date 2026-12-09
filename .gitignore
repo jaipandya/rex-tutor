@@ -1,0 +1,6 @@
+spike/
+*.bak-*
+.superpowers/
+docs/internal/
+.DS_Store
+tools/demo/build/
