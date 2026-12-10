@@ -140,7 +140,7 @@ lib/render.lua      every screen, drawn to fit 48 columns
 lib/rexio.lua       the only module that talks to Rex, and only to what the tutor owns
 chapters/*.lua      the course; chapters/index.lua sets the order
 tests/              unit tests against an in-memory Rex, plus live tests
-tools/              the bundler, and the README demos (tools/demo/)
+tools/              the bundler, the README demos (tools/demo/), and the data for the vimninja.com page (tools/site/)
 ```
 
 Each chapter is a Lua table of steps (with how to detect each one), short reading pages, a
