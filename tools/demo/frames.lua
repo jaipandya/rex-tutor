@@ -69,8 +69,10 @@ for _ = 1, 60 do
 end
 d:key("m"); shot("menu", true)
 
-rex.exec({ "mkdir", "-p", root .. "/tools/demo/build" })
-local out = assert(io.open(root .. "/tools/demo/build/" .. id .. ".json", "wb"))
+-- file=PATH writes the frames somewhere else (tools/site/export.lua uses it); by default they go to tools/demo/build.
+local path = rex.args.file or (root .. "/tools/demo/build/" .. id .. ".json")
+rex.exec({ "mkdir", "-p", (path:match("^(.*)/[^/]*$")) or "." })
+local out = assert(io.open(path, "wb"))
 out:write(rex.json.encode({ chapter = id, width = W, height = H, frames = frames })); out:close()
 local tags = {}; for _, fr in ipairs(frames) do tags[#tags + 1] = fr.tag end
 print(#frames .. " frames: " .. table.concat(tags, ", "))

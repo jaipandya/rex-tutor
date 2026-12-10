@@ -12,6 +12,7 @@ D.__index = D
 
 -- Chapters grouped by topic on the map.
 local TIER_NAMES = { [0] = "Introduction", "Getting around", "Sessions and running things", "Rex everywhere", "Make Rex yours" }
+driver.TIER_NAMES = TIER_NAMES -- the part names, for tools/site/export.lua
 local REVIEW_MAX = 8
 
 -- Where the floating coach first appears in a tab: [x, y, w, h] as fractions of the window.
