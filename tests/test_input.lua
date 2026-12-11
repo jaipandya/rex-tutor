@@ -7,6 +7,16 @@ end
 local function append(path, s) local f = assert(io.open(path, "ab")); f:write(s); f:close() end
 
 t.describe("input.reader", function()
+  t.it("reads a lone Esc as esc, once it's still alone a read later", function()
+    local path = tmpfile()
+    local r = input.reader(path)
+    append(path, "a\27")
+    t.eq(r:read(), { "a" })
+    t.eq(r:read(), { "esc" })
+    t.eq(r:read(), {})
+    append(path, "\27"); t.eq(r:read(), {})
+    append(path, "[A"); t.eq(r:read(), {}, "an arrow key arriving in two parts is still dropped")
+  end)
   t.it("returns only keys written since the last read, mapped to names", function()
     local path = tmpfile()
     local r = input.reader(path)

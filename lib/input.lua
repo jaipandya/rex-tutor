@@ -20,6 +20,12 @@ function input.reader(path, opts)
     f:close()
     -- An escape sequence cut off at the end waits for the next read, so it arrives whole.
     local tail = data:match("\27%[?[%d;]*$") or data:match("\27O$")
+    -- A lone Esc that's still alone a read later (0.1 s) is the Esc key, not the start of a sequence.
+    if tail == "\27" and data == tail and self.held_esc then
+      self.offset, self.held_esc = self.offset + 1, nil
+      return { "esc" }
+    end
+    self.held_esc = tail == "\27" or nil
     if tail then data = data:sub(1, #data - #tail) end
     self.offset = self.offset + #data
     -- Focus reports (the viewer turns them on): ESC [ I when the tutor gains focus, ESC [ O when
