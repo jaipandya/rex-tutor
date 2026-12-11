@@ -3,7 +3,7 @@
 local here = debug.getinfo(1, "S").source:gsub("^@", "")
 local root = here:match("^(.*)/tools/[^/]*$") or "."
 
-local VERSION = rex.args.version or "1.0.0"
+local VERSION = rex.args.version or dofile(root .. "/lib/version.lua")
 
 local function read(p)
   local f = assert(io.open(root .. "/" .. p, "rb")); local s = f:read("*a"); f:close(); return s

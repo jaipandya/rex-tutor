@@ -31,6 +31,27 @@ the thing in a pane. Anything you miss comes back later.
   <img src="docs/media/quiz.gif" width="900" alt="End-of-chapter questions in the tutor: a shortcut question answered correctly, then a question about zoom answered wrongly, with the right answer and why.">
 </p>
 
+## Ask the AI, if you like
+
+Have Claude Code or Codex on your Mac? The tutor offers it once, when it first starts. Say yes,
+and you can press **?** on any screen to ask something: "why did zoom do that?", "what's the
+shortcut again?", "I know this, skip ahead to sessions". The answer appears in the tutor, in a
+few lines.
+
+- **It knows where you are.** Each question goes with your chapter and step, a short list of what
+  you've done so far, your last few questions, and the names of the tabs and panes in the Tutor
+  session. So "why?" makes sense as a follow-up.
+- **It won't do the steps for you.** Ask it to skip a step, show the hint or go to a chapter and it
+  offers a button; nothing moves until you press **g**. It's off during the end-of-chapter
+  questions.
+- **It notices when you're stuck.** After a hint, or two minutes on one step, the step offers to
+  ask what's wrong, with the question already typed.
+- **It's light.** One short call per question, and only when you ask. Claude Code runs with its
+  smallest model, low effort and no tools; Codex runs in its read-only sandbox. It uses your own
+  sign-in: the tutor adds no keys or accounts.
+
+Change your mind any time: **m**, then **a**. Without it, the tutor works exactly the same.
+
 ## What you'll learn
 
 | Part | Chapters |
@@ -44,6 +65,9 @@ the thing in a pane. Anything you miss comes back later.
 ## Requirements
 
 Rex 1.0.1 or newer, with the Mac app. Nothing else to install.
+
+Optional: [Claude Code](https://claude.com/claude-code) or [Codex](https://github.com/openai/codex),
+signed in, to [ask the AI](#ask-the-ai-if-you-like) while you learn.
 
 One step (opening a link with `rex open`) needs **Remote Control** turned on in Rex's Settings,
 under General; the tutor explains this when you get there, and you can skip it.
@@ -72,7 +96,8 @@ The palette also has:
 - **Reset Tutor Progress**, to start over or to restart at any chapter while keeping your progress.
 - **Uninstall Tutor**.
 
-Inside the tutor, **m** opens a menu: jump to a chapter, review questions, or see your map.
+Inside the tutor, **m** opens a menu: jump to a chapter, review questions, see your map, or turn
+Ask the AI on or off. **?** asks the AI, once it's on.
 
 ## What it touches
 
@@ -84,7 +109,8 @@ Inside the tutor, **m** opens a menu: jump to a chapter, review questions, or se
   typed has run.
 - **Files:** progress and a log in `~/.local/state/rex-tutor/`, the tutor itself in
   `~/.local/share/rex-tutor/`, and small practice scripts in the state folder for the scripting
-  chapters.
+  chapters. The state folder also holds `context.json` (where you are, for AI agents to read) and,
+  with Ask the AI on, `ask/`: this run's questions and answers, cleared each time the tutor starts.
 - **Config:** the installer adds one marked block to `~/.config/rex/init.lua` (keeping a backup)
   so the palette entries exist, and **Uninstall Tutor** removes exactly that block. The tutor
   reloads your config when it starts and closes, so Close Tutor appears only while it runs. It
@@ -92,8 +118,12 @@ Inside the tutor, **m** opens a menu: jump to a chapter, review questions, or se
 - **Settings:** none. Agent setup (`rex skill setup`) is offered in the Agents chapter, and only
   happens if you run it.
 - It reads your Mac's keyboard layout, to mention when a shortcut may be on another key.
+- **Agents:** when it starts, it checks which of Claude Code and Codex are installed
+  (`rex skill status`, and running `--version`), to offer Ask the AI.
 
-Nothing is sent anywhere: the tutor talks only to your own Rex server.
+The tutor itself talks only to your own Rex server. With Ask the AI on, each question you ask, with
+the context above, goes to the agent you chose, and from there to its provider (Anthropic or
+OpenAI) under your own account. Nothing is sent unless you ask.
 
 ## Reset or remove
 
@@ -138,6 +168,9 @@ lib/driver.lua      runs a chapter: fixtures, following you between tabs, focus,
 lib/flow.lua        one chapter: intro → steps → questions → final build → done
 lib/render.lua      every screen, drawn to fit 48 columns
 lib/rexio.lua       the only module that talks to Rex, and only to what the tutor owns
+lib/ask.lua         Ask the AI: the prompt it sends, the commands that run it, plain-text answers
+lib/agents.lua      which AI agents are on this Mac
+lib/context.lua     context.json: where the learner is, for AI agents to read
 chapters/*.lua      the course; chapters/index.lua sets the order
 tests/              unit tests against an in-memory Rex, plus live tests
 tools/              the bundler, the README demos (tools/demo/), and the data for the vimninja.com page (tools/site/)
