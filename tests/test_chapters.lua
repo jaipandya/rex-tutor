@@ -180,13 +180,22 @@ t.describe("chapters: steps measure change since they started (replays and extra
   end)
 
 
-  t.it("Introduction split passes for a new split even if the tab already has two panes", function()
+  t.it("Introduction split passes for a new side-by-side split, even if the tab already has two panes", function()
     local ch = chapter("express"); local st = step(ch, "split")
     local f, lab, fx, ctx = world(ch)
     local home = f.view(lab).windows[1].focused_block_id
     f.act_split(lab, home, "right", "x")
     st.on_arm(ctx()); t.eq(st.pass(ctx()), false)
-    f.act_split(lab, home, "below", "x"); t.eq(st.pass(ctx()), true)
+    f.act_split(lab, home, "below", "x"); t.eq(st.pass(ctx()), false, "a downward split isn't this step")
+    f.act_split(lab, home, "right", "x"); t.eq(st.pass(ctx()), true)
+  end)
+
+  t.it("Ch1 split right needs a side-by-side split, not a downward one", function()
+    local ch = chapter("01-panes"); local st = step(ch, "split_right")
+    local f, lab, fx, ctx = world(ch)
+    if st.on_arm then st.on_arm(ctx()) end
+    f.act_split(lab, fx.A, "below", "x"); t.eq(st.pass(ctx()), false)
+    f.act_split(lab, fx.A, "right", "x"); t.eq(st.pass(ctx()), true)
   end)
 
   t.it("Ch2 rename and Logs challenge pass for new ones even if Notes/Logs tabs exist already", function()

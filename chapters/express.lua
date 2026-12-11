@@ -55,8 +55,9 @@ return {
       example = "Your editor on the left, the dev server on the right.",
       habit = "Split to watch two things at once. Only switching between them? A tab gives each more room.",
       hint = "Click the pane you're working in, then press ⌘D.",
-      on_arm = function(ctx) snap.split = check.measure(ctx, "panes") end,
-      pass = function(ctx) return check.measure(ctx, "panes") > snap.split end },
+      -- Side by side, as the step says: a downward split comes later, with the palette.
+      on_arm = function(ctx) snap.split = check.measure(ctx, "hsplits") end,
+      pass = function(ctx) return check.measure(ctx, "hsplits") > snap.split end },
     { id = "zoom", kind = "zoom", title = "Zoom a pane to full size",
       app = "⇧⌘↩", cli = "rex zoom --on",
       done_title = "Zoomed a pane",

@@ -28,7 +28,8 @@ return {
       learn = "Shortcuts and rex commands both act on the pane you're in, so rex split in pane A splits pane A.",
       habit = "Put what you type in on the left and what you watch on the right. Your eyes learn where to look.",
       hint = "The Panes tab is in your tab bar. Click pane A in it, then press ⌘D.",
-      pass = function(ctx) return check.count(panes(ctx)) >= 2 end },
+      -- Side by side: splitting downward is the next step.
+      pass = function(ctx) return check.has(panes(ctx), "H") end },
     { id = "split_down", kind = "split_down", title = "Now split a pane downward",
       app = "⇧⌘D", cli = "rex split --split=below",
       done_title = "Split a pane downward",
