@@ -20,7 +20,7 @@ t.describe("coach (live)", function()
   store.save(dir .. "/progress.json", s)
   local keyfile = dir .. "/keys"
   local argv = { "rex", "do", rex.root .. "/coach.lua", "keys=" .. keyfile, "state=" .. dir,
-    "chapters=tests.chapter_smoke", "lab_label=" .. labels.lab, "reload=false", "--all" }
+    "chapters=tests.chapter_smoke", "lab_label=" .. labels.lab, "reload=false", "helper=false", "--all" }
   rexio.start_engine(s, ids.lab, argv)
   -- What the floating tutor shows is the screen file; keys go into the key file, as the viewer's do.
   local function screen()

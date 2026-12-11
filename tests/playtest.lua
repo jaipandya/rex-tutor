@@ -20,7 +20,7 @@ store.save(tmp .. "/progress.json", s)
 
 sh({ "rex", "do", root .. "/tools/bundle.lua" })
 local out = sh({ "rex", "do", root .. "/dist/rex-tutor.lua", "state=" .. tmp, "install_dir=" .. tmp,
-  "lab_label=" .. labels.lab, "reload=false" })
+  "lab_label=" .. labels.lab, "reload=false", "helper=false" })
 note(out:find("The tutor is ready", 1, true) ~= nil, "launcher starts the tutor")
 
 -- Everything below runs in pcall, so a crash still reaches the cleanup.

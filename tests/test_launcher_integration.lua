@@ -20,7 +20,7 @@ t.describe("launcher (live)", function()
   local ts = rex.test_run
   local dir = tmpdir()
   local args = { "rex", "do", rex.root .. "/rex-tutor.lua", "state=" .. dir, "chapters=tests.chapter_smoke",
-    "lab_label=rex-tutor-launch-lab-" .. ts, "reload=false" }
+    "lab_label=rex-tutor-launch-lab-" .. ts, "reload=false", "helper=false" }
 
   t.it("starts one coach pane and prints the next steps", function()
     local out, code = run(args)
@@ -145,7 +145,7 @@ t.describe("launcher (live)", function()
 
   t.it("reset (yes=true) removes progress and its own sessions", function()
     local s = store.load(dir .. "/progress.json")
-    local out = run({ "rex", "do", rex.root .. "/rex-tutor.lua", "state=" .. dir, "reset=true", "yes=true", "reload=false" })
+    local out = run({ "rex", "do", rex.root .. "/rex-tutor.lua", "state=" .. dir, "reset=true", "yes=true", "reload=false", "helper=false" })
     t.ok(out:find("Reset", 1, true), out)
     t.ok(not io.open(dir .. "/progress.json", "r"), "progress removed")
     t.ok(not run({ "rex", "ls" }):find("rex-tutor-launch-", 1, true), "sessions removed")

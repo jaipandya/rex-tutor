@@ -13,7 +13,7 @@ t.describe("script chapter (live)", function()
   local ts = rex.test_run
   local dir = (rex.exec({ "mktemp", "-d" }).stdout:gsub("%s+$", ""))
   local label = "rex-tutor-script-lab-" .. ts
-  local args = { "rex", "do", rex.root .. "/rex-tutor.lua", "state=" .. dir, "chapters=tests.chapter_script_only", "lab_label=" .. label, "reload=false" }
+  local args = { "rex", "do", rex.root .. "/rex-tutor.lua", "state=" .. dir, "chapters=tests.chapter_script_only", "lab_label=" .. label, "reload=false", "helper=false" }
   local s, lab, home
   local function screen() local f = io.open(dir .. "/screen", "rb"); if not f then return "" end; local d = f:read("*a"); f:close(); return (d:gsub("\27%[[%d;?]*[%a]", ""):gsub("\194\160", " "):gsub("\226\128\137", "")) end
   local function key(k) local f = io.open(dir .. "/keys", "ab"); f:write(k); f:close() end

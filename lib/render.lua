@@ -108,7 +108,8 @@ local function add(lines, more) for _, l in ipairs(more) do lines[#lines + 1] = 
 local function cap(text, after)
   local keys = {}
   for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do keys[#keys + 1] = ch end
-  local spaced = #keys <= 4 and table.concat(keys, KEYGAP) or text
+  -- A shortcut's keys are spaced (⇧ ⌘ D); a key's name (esc, tab) is one word.
+  local spaced = (#keys <= 4 and not text:match("^%a%a+$")) and table.concat(keys, KEYGAP) or text
   return C.cap .. NBSP .. spaced .. NBSP .. C.reset .. (after or "")
 end
 render.cap = cap
@@ -323,6 +324,10 @@ function screens.step(m, w)
   elseif s.also_confirm then
     out[#out + 1] = ""; add(out, wrap(C.dust .. render.keycaps("I'll notice when you've done it. If I don't, press ⏎.", C.dust) .. C.reset, w - 2, "  "))
     out[#out + 1] = ""; out[#out + 1] = button("⏎", "Done", true)
+  end
+  if m.stuck then
+    out[#out + 1] = ""
+    add(out, wrap(C.amber .. "Stuck? " .. C.reset .. "Press " .. cap("?") .. " and " .. (m.agent_name or "the AI") .. " will look at what's wrong.", w - 2, "  "))
   end
   return out, { { "h", "hint" }, { "s", "skip" }, { "m", "menu" } }
 end
@@ -589,8 +594,55 @@ end
 
 function screens.menu(m, w)
   local out = { "", "  " .. C.bold .. "Menu" .. C.reset, "" }
-  menu_rows(out, { { "⏎", "back to the tutorial" }, { "c", "go to a chapter" }, { "r", "review (" .. (m.due or 0) .. " due)" },
-    { "p", "your map" }, { "q", "close the tutor (progress is saved)" } })
+  local rows = { { "⏎", "back to the tutorial" }, { "c", "go to a chapter" }, { "r", "review (" .. (m.due or 0) .. " due)" },
+    { "p", "your map" } }
+  if m.helper then rows[#rows + 1] = { "a", "AI helper" } end
+  rows[#rows + 1] = { "q", "close the tutor (progress is saved)" }
+  menu_rows(out, rows)
+  return out, {}
+end
+
+-- Ask the AI: a question box, then "thinking", then the answer (with one action button, if any).
+function screens.ask(m, w)
+  local out = { "" }
+  add(out, wrap(C.amber .. C.bold .. "Ask " .. (m.agent or "the AI") .. C.reset, w - 2, "  "))
+  out[#out + 1] = ""
+  if m.state == "typing" then
+    add(out, wrap(C.dust .. "Anything about Rex or this step. It answers here, in a few lines." .. C.reset, w - 2, "  "))
+    out[#out + 1] = ""
+    add(out, wrap("› " .. (m.text or "") .. C.amber .. "▍" .. C.reset, w - 2, "  "))
+    out[#out + 1] = ""
+    return out, { { "⏎", "ask" }, { "esc", "back" } }
+  end
+  add(out, wrap(C.dust .. "› " .. (m.text or "") .. C.reset, w - 2, "  "))
+  out[#out + 1] = ""
+  if m.state == "thinking" then
+    out[#out + 1] = "  " .. C.dust .. "Thinking…" .. C.reset
+    return out, { { "⏎", "back" } }
+  end
+  add(out, wrap(m.answer or "", w - 2, "  "))
+  out[#out + 1] = ""
+  if m.action then out[#out + 1] = button("g", m.action.label or "Do it") end
+  return out, { { "⏎", "back" }, { "?", "ask more" } }
+end
+
+-- The AI helper offer: what the tutor is (the first time), then one row per agent on this Mac.
+function screens.helper(m, w)
+  local list = m.agents or {}
+  local out = { "" }
+  if m.first then
+    add(out, wrap(C.amber .. C.bold .. "🦖 Welcome to Rex Tutor" .. C.reset, w - 2, "  "))
+    out[#out + 1] = ""
+    add(out, wrap("You learn Rex by using it. Each step shows what to try, and I tick it off as soon as you've done it.", w - 2, "  "))
+    out[#out + 1] = ""
+  end
+  add(out, wrap(C.bold .. "Learn with an AI agent?" .. C.reset, w - 2, "  "))
+  out[#out + 1] = ""
+  add(out, wrap("Use an agent installed on this Mac. Press ? any time to ask it something: it knows which step you're on and answers right here. It won't do the steps for you.", w - 2, "  "))
+  out[#out + 1] = ""
+  for i, a in ipairs(list) do out[#out + 1] = button(tostring(i), "Use " .. a.name) end
+  out[#out + 1] = ""
+  add(out, wrap(cap("n") .. C.dust .. "  Not now. Press " .. C.reset .. cap("?") .. C.dust .. " later to turn it on." .. C.reset, w - 2, "  "))
   return out, {}
 end
 
@@ -624,6 +676,8 @@ function screens.notice(m, w)
   return out, {}
 end
 
+local ASKABLE = { intro = true, step = true, boss = true, celebrate = true, finale = true, map = true }
+
 -- height: the pane's rows, when known; the status bar then sits on the last line.
 function render.screen(m, width, height)
   width = width or 48
@@ -636,6 +690,12 @@ function render.screen(m, width, height)
   local body = screens[m.mode]
   if not body then error("render: unknown mode " .. tostring(m.mode)) end
   local out, keys = body(m, width)
+  -- With an AI agent chosen, ? is in the key bar wherever it works (not in quizzes).
+  if m.ask_on and keys and #keys > 0 and ASKABLE[m.mode] then
+    local has = false
+    for _, k in ipairs(keys) do if k[1] == "?" then has = true end end
+    if not has then table.insert(keys, #keys, { "?", "ask AI" }) end
+  end
   add(lines, out)
   while #lines > 1 and lines[#lines] == "" do lines[#lines] = nil end
   local need = #lines + ((keys and #keys > 0) and 3 or 0) -- a blank, the hairline, the keys

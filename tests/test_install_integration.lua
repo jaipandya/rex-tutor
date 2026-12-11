@@ -28,7 +28,7 @@ t.describe("install (live, temp dirs)", function()
   write(old_share .. "/plugin.lua", "-- old plugin"); write(old_share .. "/rex-quest.lua", "-- old bundle")
   write(old_state .. "/progress.json", '{"schema":1,"chapter":"02-tabs","xp":0,"stars":{},"done_chapters":["express"],"owned":{"sessions":{},"windows":{},"blocks":{}}}')
   local base = { "rex", "do", rex.root .. "/dist/rex-tutor.lua", "config=" .. cfg, "install_dir=" .. inst,
-    "state=" .. state, "reload=false", "lab_label=rex-tutor-inst-lab-" .. ts,
+    "state=" .. state, "reload=false", "helper=false", "lab_label=rex-tutor-inst-lab-" .. ts,
     "legacy_share=" .. old_share, "legacy_state=" .. old_state }
   local function with(extra) local a = {}; for _, x in ipairs(base) do a[#a + 1] = x end; a[#a + 1] = extra; return a end
 
@@ -99,7 +99,7 @@ t.describe("install (live, temp dirs)", function()
 
   t.it("cleans up", function()
     run({ "rex", "do", rex.root .. "/dist/rex-tutor.lua", "state=" .. state, "reset=true", "yes=true",
-      "lab_label=rex-tutor-inst-lab-" .. ts, "reload=false" })
+      "lab_label=rex-tutor-inst-lab-" .. ts, "reload=false", "helper=false" })
     t.ok(not run({ "rex", "ls" }):find("rex-tutor-inst-", 1, true), "sessions removed")
   end)
 end)
@@ -116,7 +116,7 @@ t.describe("palette Start under the server's PATH (live)", function()
     local r2 = rex.exec(argv, { env = env }); rex.sleep(1)
     local s = store.load(state .. "/progress.json")
     local n = s.owned.sessions.lab and engine_blocks(s.owned.sessions.lab) or -1
-    run({ rex_bin, "do", rex.root .. "/dist/rex-tutor.lua", "state=" .. state, "reset=true", "yes=true", "reload=false" })
+    run({ rex_bin, "do", rex.root .. "/dist/rex-tutor.lua", "state=" .. state, "reset=true", "yes=true", "reload=false", "helper=false" })
     t.ok(r1.ok, (r1.stdout or "") .. (r1.stderr or ""))
     t.ok((r2.stdout or ""):find('"started":false', 1, true), "second Start reports already running: " .. (r2.stdout or "") .. (r2.stderr or ""))
     t.eq(n, 1, "exactly one Coach")

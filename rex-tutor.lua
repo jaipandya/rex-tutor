@@ -275,6 +275,7 @@ local argv = { REX_BIN, "do", entry, "mode=coach", "keys=" .. state_dir .. "/key
 if args.chapters then argv[#argv + 1] = "chapters=" .. args.chapters end
 if args.lab_label then argv[#argv + 1] = "lab_label=" .. args.lab_label end
 if args.reload == false then argv[#argv + 1] = "reload=false" end -- tests: never reload the real config
+if args.helper == false then argv[#argv + 1] = "helper=false" end -- tests: no AI helper offer
 
 rex.exec({ "mkdir", "-p", state_dir })
 rexio.start_engine(s, ids.lab, argv)

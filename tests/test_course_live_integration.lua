@@ -13,7 +13,7 @@ t.describe("Sessions, Running things and Agents (live)", function()
   local dir = (rex.exec({ "mktemp", "-d" }).stdout:gsub("%s+$", ""))
   local label = "rex-tutor-course-lab-" .. ts
   local args = { "rex", "do", rex.root .. "/rex-tutor.lua", "state=" .. dir, "chapters=tests.chapter_live_course",
-    "lab_label=" .. label, "reload=false" }
+    "lab_label=" .. label, "reload=false", "helper=false" }
   local s, lab, home
   local function screen() local f = io.open(dir .. "/screen", "rb"); if not f then return "" end; local d = f:read("*a"); f:close(); return (d:gsub("\27%[[%d;?]*[%a]", ""):gsub("\194\160", " "):gsub("\226\128\137", "")) end
   local function wait_for(text, secs) for _ = 1, (secs or 12) * 10 do if screen():find(text, 1, true) then return true end; rex.sleep(0.1) end; return false end

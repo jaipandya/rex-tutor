@@ -5,6 +5,8 @@ local leitner = require("lib.leitner")
 local layout = require("lib.layout")
 local store_mod = require("lib.store")
 local check = require("lib.check")
+local agents = require("lib.agents")
+local ask = require("lib.ask")
 
 local driver = {}
 local D = {}
@@ -52,7 +54,132 @@ function D:start()
     self.all_done = true
     self.overlay = self:finale_model()
   end
+  self:helper_start()
   self:sync_do()
+end
+
+-- Ask the AI (lib/agents.lua, lib/ask.lua): offered once when an agent is on this Mac. Then ?
+-- opens a question box; one short call answers it in the panel. The agent never does steps; an
+-- answer may carry one action (skip, hint, go to a chapter) that runs only when the learner presses g.
+function D:helper_agents() return self.opts.agents or {} end
+
+function D:helper_start()
+  local list = self:helper_agents()
+  if #list == 0 or self.store.agent ~= nil then return end
+  if not self.overlay then self.overlay = { mode = "helper", agents = list, first = true } end
+end
+
+function D:helper_key(k)
+  local list = self:helper_agents()
+  local i = tonumber(k)
+  if i and list[i] then
+    self.store.agent = list[i].id
+    self.overlay = { mode = "notice", kind = "info", title = list[i].name .. " is ready",
+      text = "Press ? any time to ask it something, like \"why did that happen?\", \"what's the shortcut again?\" or \"skip ahead to sessions\". It answers right here, in a few lines." }
+    if self.opts.save then self.opts.save(self.store) end
+  elseif k == "n" then
+    self.store.agent = "none"
+    self.overlay = nil
+    if self.opts.save then self.opts.save(self.store) end
+  elseif k == "enter" then
+    self.overlay = nil
+  end
+end
+
+local function ask_record(s)
+  s.ask = s.ask or {}
+  s.ask.journal, s.ask.qa = s.ask.journal or {}, s.ask.qa or {}
+  return s.ask
+end
+
+local function trim(list, max)
+  while #list > max do table.remove(list, 1) end
+end
+
+-- Note what's happening, a line per change, for the next question's context.
+function D:track(model)
+  local a = ask_record(self.store)
+  local ch = self.chapters[self.idx] or {}
+  local line
+  if model.mode == "step" and model.step then line = (ch.title or "?") .. ": on the step '" .. tostring(model.step.title) .. "'"
+  elseif model.mode == "intro" then line = "Started the chapter " .. tostring(ch.title)
+  elseif model.mode == "boss" then line = (ch.title or "?") .. ": building a layout from memory"
+  elseif model.mode == "quiz_intro" then line = (ch.title or "?") .. ": answering its questions"
+  elseif model.mode == "celebrate" then line = "Finished the chapter " .. tostring(ch.title) end
+  if model.mode == "step" and model.step and model.step ~= self.step_seen then
+    self.step_seen, self.step_since = model.step, self.now()
+  end
+  if line and line ~= a.journal[#a.journal] then
+    a.journal[#a.journal + 1] = line
+    trim(a.journal, ask.MAX_JOURNAL)
+  end
+end
+
+function D:ask_open(prefill)
+  local id = self.store.agent
+  if not (id and id ~= "none" and agents.find(id)) then
+    if #self:helper_agents() > 0 then self.overlay = { mode = "helper", agents = self:helper_agents() } end
+    return
+  end
+  self.overlay = { mode = "ask", state = "typing", text = prefill or "", agent = agents.find(id).name }
+end
+
+function D:ask_submit()
+  local ov, a = self.overlay, ask_record(self.store)
+  local system, prompt = ask.prompt({ chapters = self.chapters, journal = a.journal, qa = a.qa,
+    where = ask.where(self.flow:model(), self.chapters[self.idx]) .. "\n" .. ask.layout(self.ids and self.io.view(self.ids.lab)),
+    question = ov.text })
+  local ok, n = pcall(self.opts.ask_run or function() end, self.store.agent, system, prompt)
+  if not (ok and n) then
+    ov.state, ov.answer = "answer", "Couldn't start " .. ov.agent .. ". Is it signed in?"
+    return
+  end
+  ov.state, ov.n, ov.since = "thinking", n, self.now()
+end
+
+-- Called often: picks up the answer to the question in flight.
+function D:ask_poll()
+  local ov = self.overlay
+  if not (ov and ov.mode == "ask" and ov.state == "thinking") then return end
+  local raw = self.opts.ask_read and self.opts.ask_read(ov.n)
+  if not raw then
+    if self.now() - (ov.since or 0) > 90 then ov.state, ov.answer = "answer", "No answer after 90 seconds. Press ? to try again." end
+    return
+  end
+  local ids = {}
+  for _, c in ipairs(self.chapters) do ids[c.id] = c.title end
+  local p = ask.parse(raw, ids)
+  if p.text == "" then p.text = "No answer came back. Press ? to try again." end
+  local act = p.action
+  if act then
+    act.label = act.kind == "skip" and "Skip this step" or act.kind == "hint" and "Show the hint" or ("Go to " .. tostring(ids[act.id]))
+  end
+  ov.state, ov.answer, ov.action = "answer", p.text, act
+  local a = ask_record(self.store)
+  a.qa[#a.qa + 1] = { q = ov.text, a = p.text }
+  trim(a.qa, ask.MAX_QA)
+  if self.opts.save then self.opts.save(self.store) end
+end
+
+function D:ask_key(k)
+  local ov = self.overlay
+  if ov.state == "typing" then
+    if k == "enter" then
+      if ov.text:match("%S") then self:ask_submit() else self.overlay = nil end
+    elseif k == "backspace" then ov.text = ov.text:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")
+    elseif k == "space" then ov.text = ov.text .. " "
+    elseif k == "esc" then self.overlay = nil
+    elseif #k == 1 or k:match("^[\194-\244]") then ov.text = ov.text .. k end
+  elseif ov.state == "thinking" then
+    if k == "enter" or k == "esc" then self.overlay = nil end
+  else
+    if k == "g" and ov.action then
+      self.overlay = nil
+      local act = ov.action
+      if act.kind == "goto" then self:go_to(act.id) else self:command(act.kind) end
+    elseif k == "?" then self.overlay = { mode = "ask", state = "typing", text = "", agent = ov.agent }
+    elseif k == "enter" or k == "esc" then self.overlay = nil end
+  end
 end
 
 -- The quiz runner on screen right now (chapter quiz, warm-up or review), if any.
@@ -414,6 +541,15 @@ end
 function D:command(line)
   -- "close": the palette's Close Tutor. Progress is saved; the coach then closes everything.
   if (line or ""):match("^%s*close%s*$") then self:quit_now(); return true end
+  -- From the AI helper: the same as pressing h, or s twice, on a step.
+  if (line or ""):match("^%s*hint%s*$") then
+    if self.flow.phase ~= "steps" then return false end
+    self:run(self.flow:key("h")); return true
+  end
+  if (line or ""):match("^%s*skip%s*$") then
+    if self.flow.phase ~= "steps" then return false end
+    self:run(self.flow:skip_step()); return true
+  end
   local id = (line or ""):match("^%s*goto%s+(%S+)")
   if not id then return false end
   return self:go_to(id)
@@ -512,7 +648,11 @@ function D:key_inner(k)
         text = "Your progress is saved: start again any time from ⇧⌘P, Tutor." } end
       return
     end
-    if ov.mode == "choose" then
+    if ov.mode == "helper" then
+      self:helper_key(k)
+    elseif ov.mode == "ask" then
+      self:ask_key(k)
+    elseif ov.mode == "choose" then
       local i = #k == 1 and (k:byte() - 96) or nil
       if i and self.chapters[i] then self:go_to(self.chapters[i].id)
       elseif k == "enter" then self.overlay = nil end
@@ -521,6 +661,7 @@ function D:key_inner(k)
       elseif k == "c" then self.overlay = self:choose_model()
       elseif k == "r" then self:start_review()
       elseif k == "p" then self.overlay = self:map_model()
+      elseif k == "a" and #self:helper_agents() > 0 then self.overlay = { mode = "helper", agents = self:helper_agents() }
       elseif k == "q" then self:quit_now() end
     elseif ov.mode == "notice" and ov.kind == "quit" then
       if k == "q" then self:quit_now() elseif k == "enter" then self.overlay = nil end
@@ -549,8 +690,17 @@ function D:key_inner(k)
     end
     return
   end
+  if k == "?" and not typing(self) then
+    -- Not during a quiz: those answers are the learner's.
+    if self.flow.phase ~= "quiz" and self.flow.phase ~= "warmup" then
+      local m = self:model()
+      self:ask_open(m.stuck and "I'm stuck on this step. What's wrong?" or nil)
+    end
+    return
+  end
   if k == "m" and not typing(self) then
-    self.overlay = { mode = "menu", due = #leitner.due(self.store, #self.store.done_chapters) }
+    self.overlay = { mode = "menu", due = #leitner.due(self.store, #self.store.done_chapters),
+      helper = #self:helper_agents() > 0 }
     return
   end
   if k == "q" and not typing(self) then
@@ -845,6 +995,13 @@ function D:model()
   m.steps_done, m.steps_total = self.flow:progress()
   m.banner = self.banner
   m.focused = self.focused == true
+  m.ask_on = self.store.agent ~= nil and self.store.agent ~= "none"
+  if m.ask_on and m.mode == "step" and m.step then
+    local a = agents.find(self.store.agent)
+    m.agent_name = a and a.name
+    -- Stuck: the hint is showing, or two minutes on this step. The step then offers help.
+    m.stuck = m.hint ~= nil or (m.step == self.step_seen and self.now() - (self.step_since or self.now()) >= 120)
+  end
   if m.mode == "step" and m.step and m.step.where then m.here = self:here(m.step) end
   if m.mode == "intro" then m.course = self:course_model(); m.keyboard = driver.keyboard_note(self.opts.keyboard) end
   return m
