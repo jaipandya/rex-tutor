@@ -222,6 +222,7 @@ function M.run(args)
   -- Keep the boss timer ticking, and watch for a command's output on steps that need it.
   rex.every(1, function()
     guard(function() d:tick() end)
+    guard(function() d:poll_keys() end)
     guard(function() d:poll() end)
     guard(function() d:settle() end)
   end)

@@ -2,6 +2,7 @@
 -- fields may be added; renaming or removing one bumps the schema. A quiz question goes out without
 -- its choices or answer. Nothing in the tutor reads this file.
 local context = {}
+local keys = require("lib.keys")
 
 context.SCHEMA = 1
 
@@ -22,6 +23,10 @@ function context.build(model, store, info)
   if (model.mode == "quiz" or model.mode == "feedback") and model.item then
     c.question = { prompt = model.item.prompt, n = model.n, total = model.total }
   end
+  -- Shortcuts as the learner has them (lib/keys.lua), as on their screen.
+  local L = keys.localize
+  if c.step then for _, k in ipairs({ "title", "app", "why", "hint", "learn", "habit", "setup" }) do c.step[k] = L(c.step[k]) end end
+  if c.question then c.question.prompt = L(c.question.prompt) end
   return c
 end
 

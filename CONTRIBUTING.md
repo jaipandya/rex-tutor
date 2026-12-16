@@ -32,6 +32,9 @@ rules keep it good to learn from:
   habit to keep.
 - **Never undo the learner's work behind their back.** The tutor works only in its own session and
   the practice session it names.
+- **Name shortcuts by their default keys.** The tutor swaps in the learner's own keys where
+  they've rebound one (`lib/keys.lua`). A shortcut new to the course goes in its table, with the
+  action it runs, or on its list of keys left as written; a test checks every one.
 - **Keep it narrow.** Screens are drawn for the floating tutor, 48 columns by default and anywhere
   from 36 to 72 (`lib/render.lua`); check yours at 36.
 

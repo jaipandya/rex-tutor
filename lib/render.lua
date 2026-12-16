@@ -13,6 +13,7 @@
 -- Colours are explicit wherever there's a background, so it reads on dark and light themes;
 -- plain text keeps the terminal's own colour.
 local render = {}
+local keys = require("lib.keys")
 
 local function fg(r, g, b) return "\27[38;2;" .. r .. ";" .. g .. ";" .. b .. "m" end
 local function bg(r, g, b) return "\27[48;2;" .. r .. ";" .. g .. ";" .. b .. "m" end
@@ -106,18 +107,33 @@ local function add(lines, more) for _, l in ipairs(more) do lines[#lines + 1] = 
 -- surrounding colours (inside a panel, the panel's).
 -- Each key in a chord gets its own cell of space (⇧ ⌘ ↩), so the symbols don't run together.
 local function cap(text, after)
-  local keys = {}
-  for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do keys[#keys + 1] = ch end
-  -- A shortcut's keys are spaced (⇧ ⌘ D); a key's name (esc, tab) is one word.
-  local spaced = (#keys <= 4 and not text:match("^%a%a+$")) and table.concat(keys, KEYGAP) or text
+  local parts = {}
+  for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+    -- A key's name after the modifiers (Space, F5) stays one part.
+    local prev = parts[#parts]
+    if prev and ch:match("^%w$") and prev:match("^%w+$") then parts[#parts] = prev .. ch else parts[#parts + 1] = ch end
+  end
+  -- A shortcut's keys are spaced (⇧ ⌘ D); a key's name on its own (esc, tab) is one word.
+  local spaced = (#parts <= 5 and not text:match("^%a%a+$")) and table.concat(parts, KEYGAP) or text
   return C.cap .. NBSP .. spaced .. NBSP .. C.reset .. (after or "")
 end
 render.cap = cap
 
-local MODS = { ["⌘"] = true, ["⇧"] = true, ["⌥"] = true, ["⌃"] = true }
+local MODS = keys.MODS
 local LONE = { ["⏎"] = true, ["↩"] = true }
 
+-- The learner's own key for a shortcut (lib/keys.lua), drawn straight away: a keycap per chord
+-- (⌃A then D), or the action's name if they have no key for it. Never tokenized again, so
+-- swapped keys stay swapped and named keys (⌃Space, ⌘F5) stay whole.
+local function mine(p, after)
+  if not p.key then return p.text end
+  local parts = {}
+  for chord in (p.text .. " then "):gmatch("(.-) then ") do parts[#parts + 1] = cap(chord, after) end
+  return table.concat(parts, " then ")
+end
+
 -- Draw every shortcut in a text (⇧⌘D, ⌘1, ⌥⌘, a lone ⏎) as a keycap; the rest stays as is.
+-- A shortcut the learner has rebound is drawn as theirs (lib/keys.lua).
 function render.keycaps(text, after)
   local chars = {}
   for ch in text:gmatch(CHAR) do chars[#chars + 1] = ch end
@@ -131,7 +147,8 @@ function render.keycaps(text, after)
       -- The key after the modifiers: a letter, a symbol, or punctuation like the . in ⌘. (a modifier
       -- alone never ends a sentence). Not a space or a closing bracket.
       if chars[i] and not chars[i]:match("^%s$") and chars[i] ~= ")" then key = key .. chars[i]; i = i + 1 end
-      out[#out + 1] = cap(key, after)
+      local p = keys.lookup(key)
+      out[#out + 1] = p and mine(p, after) or cap(key, after)
     elseif LONE[ch] then
       out[#out + 1] = cap(ch, after); i = i + 1
     else
@@ -567,6 +584,11 @@ function screens.intro(m, w)
   if m.keyboard then
     -- Shortcuts are shown for a US keyboard; say so on another layout.
     add(out, wrap(C.amber .. render.keycaps("Your keyboard is set to " .. m.keyboard .. ". Shortcuts here are shown as on a US keyboard, so a few, like ⌘= or ⌘/, may be on other keys. ⇧⌘P shows each action with the shortcut for your keyboard.", C.amber) .. C.reset, w - 2, "  "))
+    out[#out + 1] = ""
+  end
+  if m.own_keys then
+    -- Some of the learner's shortcuts differ from Rex's defaults: say the tutor uses theirs.
+    add(out, wrap(C.dust .. "Shortcuts here are your own: where you've changed one, I show your key." .. C.reset, w - 2, "  "))
     out[#out + 1] = ""
   end
   for i, l in ipairs(m.lines or {}) do

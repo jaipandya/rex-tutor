@@ -4,6 +4,7 @@ local Engine = require("lib.engine")
 local quiz = require("lib.quiz")
 local leitner = require("lib.leitner")
 local layout = require("lib.layout")
+local keys = require("lib.keys")
 
 local flow = {}
 
@@ -19,9 +20,20 @@ function flow.runner(items, store, opts)
     typed = "", attempts = 0, correct_count = 0 }, Runner)
 end
 
+-- Questions the learner's own keys make unfair (lib/keys.lua: two choices that now read the same,
+-- or an answer that's a shortcut they don't have) are passed over, unscored.
+function Runner:settle()
+  if self.phase ~= "answer" or self.cur then return end
+  while self.items[self.i] and not keys.askable(self.items[self.i]) do
+    self.i = self.i + 1
+    self.typed, self.attempts, self.attempt_msg = "", 0, nil
+  end
+end
+
 -- The question as shown: with opts.shuffle, its choices in a random order (fixed for as long as
 -- it's on screen), so the right answer isn't always in the same place.
 function Runner:item()
+  self:settle()
   if self.cur then return self.cur end
   local base = self.items[self.i]
   if not (self.opts.shuffle and base and base.choices) then return base end
@@ -45,11 +57,24 @@ end
 function Runner:state_key()
   return table.concat({ tostring(self.i), self.phase, tostring(self.attempts or 0), self.cur and "f" or "" }, ":")
 end
-function Runner:done() return self.i > #self.items end
+function Runner:done() self:settle(); return self.i > #self.items end
+
+-- "Question n of total", counting only the questions that are asked.
+function Runner:count()
+  local n, total = 0, 0
+  for i, it in ipairs(self.items) do
+    if keys.askable(it) then
+      total = total + 1
+      if i <= self.i then n = n + 1 end
+    end
+  end
+  return math.max(1, n), math.max(1, total)
+end
 
 local function answer_text(item)
   if item.answer then
-    local k = quiz.normalize_keys(item.answer)
+    -- The words (shift+cmd+p) spell the learner's key; the symbols are swapped when drawn.
+    local k = quiz.normalize_keys(keys.localize(item.answer))
     return item.answer .. ((k and k ~= item.answer) and (" (" .. k .. ")") or "")
   end
   return item.choices[item.correct]
@@ -57,7 +82,18 @@ end
 
 function Runner:submit(input)
   local item = self:item()
-  local ok = quiz.check(item, input)
+  -- Checked against the shortcut as the learner has it.
+  local shown = item
+  if keys.active() and item.format == "recall" then
+    shown = {}
+    for k, v in pairs(item) do shown[k] = v end
+    shown.answer = keys.localize(item.answer)
+    if item.accept then
+      shown.accept = {}
+      for i, a in ipairs(item.accept) do shown.accept[i] = keys.localize(a) end
+    end
+  end
+  local ok = quiz.check(shown, input)
   if not ok and item.format == "recall" then
     self.attempts = self.attempts + 1
     if input == "" or self.attempts >= 2 then
@@ -119,7 +155,8 @@ function Runner:model()
     return { mode = "feedback", correct = self.last_correct, answer = (not self.last_correct) and answer_text(base) or nil,
       why = base.why, note = self.note }
   end
-  return { mode = "quiz", phase = self.phase, item = item, n = self.i, total = #self.items, typed = self.typed,
+  local n, total = self:count()
+  return { mode = "quiz", phase = self.phase, item = item, n = n, total = total, typed = self.typed,
     attempt_msg = self.attempt_msg, warmup = self.opts.warmup }
 end
 
@@ -155,7 +192,7 @@ function Flow:start()
     end
   end
   s.chapter, s.step, s.phase, s.quiz_i = self.ch.id, 1, "intro", nil
-  local due = leitner.warmup(s, self.opts.items_by_id or {}, self.ch.id, #s.done_chapters, 3)
+  local due = keys.only_askable(leitner.warmup(s, self.opts.items_by_id or {}, self.ch.id, #s.done_chapters, 3))
   if #due > 0 then
     self.phase = "warmup"
     self.runner = flow.runner(due, s, { warmup = true, shuffle = self.opts.shuffle })
@@ -247,7 +284,7 @@ function Flow:after_step(result)
 end
 
 function Flow:enter_quiz()
-  if self.ch.quiz and #self.ch.quiz > 0 then
+  if self.ch.quiz and #keys.only_askable(self.ch.quiz) > 0 then
     self.phase = "quiz"
     self.store.phase, self.store.quiz_i = "quiz", 1
     self.runner = flow.runner(self.ch.quiz, self.store, { shuffle = self.opts.shuffle })
@@ -317,7 +354,9 @@ function Flow:key(k)
   end
   if self.phase == "warmup" or self.phase == "quiz" then
     local was = self.runner.phase
-    local finished = self.runner:key(k)
+    -- Every question left was passed over (the learner's keys changed mid-quiz): ⏎ moves on.
+    local finished
+    if self.runner:done() then finished = (k == "enter") else finished = self.runner:key(k) end
     if self.phase == "quiz" and was == "answer" and self.runner.phase == "feedback" then
       self.store.quiz_i = self.runner.i + 1
       return { { type = "save" } }
@@ -408,9 +447,14 @@ function Flow:model()
   if ph == "quiz" and self.quiz_intro then
     local doing = false
     for _, q in ipairs(self.ch.quiz) do if q.format == "do" then doing = true end end
-    return { mode = "quiz_intro", done = self.done, total = #self.ch.quiz, doing = doing }
+    return { mode = "quiz_intro", done = self.done, total = #keys.only_askable(self.ch.quiz), doing = doing }
   end
-  if ph == "warmup" or ph == "quiz" then return self.runner:model() end
+  if ph == "warmup" or ph == "quiz" then
+    if self.runner:done() then
+      return { mode = "notice", kind = "info", title = "Quick check", text = "Nothing more to ask here. Press ⏎ to carry on." }
+    end
+    return self.runner:model()
+  end
   if ph == "intro" then
     return { mode = "intro", title = self.ch.title, minutes = self.ch.minutes, lines = self.ch.intro, diagram = self.ch.diagram }
   end
@@ -424,7 +468,14 @@ function Flow:model()
   if ph == "celebrate" then
     return { mode = "celebrate", title = "Chapter complete: " .. self.ch.title, took = self.took,
       mastered = self.ch.reflect and self.ch.reflect.mastered or {}, practice = self.ch.practice,
-      due = #leitner.due(self.store, #self.store.done_chapters) }
+      due = (function()
+        local n = 0
+        for _, id in ipairs(leitner.due(self.store, #self.store.done_chapters)) do
+          local it = (self.opts.items_by_id or {})[id]
+          if not it or keys.askable(it) then n = n + 1 end
+        end
+        return n
+      end)() }
   end
   return { mode = "notice", text = "…" }
 end

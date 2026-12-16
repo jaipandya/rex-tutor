@@ -46,6 +46,16 @@ local state_dir = args.state or ((os.getenv("HOME") or "") .. "/.local/state/rex
 local path = state_dir .. "/progress.json"
 local labels = { lab = args.lab_label or rexio.LAB_LABEL }
 
+-- A message with the learner's own shortcuts in it (lib/keys.lua), or as written if that fails.
+local function own_keys(text)
+  local ok, out = pcall(function()
+    local keys = require("lib.keys")
+    keys.set(keys.plan(rexio.keymap(next(rexio.app_pids()) ~= nil)))
+    return keys.localize(text)
+  end)
+  return ok and out or text
+end
+
 -- Version check.
 local min = tonumber(args.min_api) or MIN_API
 local v = rex.call("server.version") or {}
@@ -184,7 +194,7 @@ if args.install == true then
       rex.stop(1)
     end
   end
-  print("🦖 Installed. Press ⇧⌘P and type Tutor.")
+  print(own_keys("🦖 Installed. Press ⇧⌘P and type Tutor."))
   return
 end
 
@@ -283,6 +293,6 @@ store.save(path, s)
 if done(true) then return end
 
 print("🦖 The tutor is ready!\n")
-print("  Press ⌘K and choose " .. labels.lab .. ".")
+print(own_keys("  Press ⌘K and choose " .. labels.lab .. "."))
 print("  The tutor floats in the corner and follows you from tab to tab.")
 print("\nHave fun!")

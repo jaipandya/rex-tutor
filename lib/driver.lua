@@ -7,6 +7,7 @@ local store_mod = require("lib.store")
 local check = require("lib.check")
 local agents = require("lib.agents")
 local ask = require("lib.ask")
+local keys = require("lib.keys")
 
 local driver = {}
 local D = {}
@@ -46,6 +47,7 @@ function D:start()
   self.started_at = self.now()
   self.ids = self.io.ensure_sessions(s, self.opts.labels)
   self.app_pids = self.io.app_pids()
+  self:refresh_keys()
   self.idx = self:chapter_index(s.chapter)
   if self.opts.viewer then self:follow(self.io.view(self.ids.lab)) end
   if self.opts.notice then self.overlay = { mode = "notice", kind = "info", title = "Heads up", text = self.opts.notice } end
@@ -56,6 +58,36 @@ function D:start()
   end
   self:helper_start()
   self:sync_do()
+end
+
+-- The learner's own shortcuts (lib/keys.lua): read when the tutor starts, when the config file is
+-- reloaded (keymap_changed) and when the app's Settings shortcuts change (D:poll_keys). Returns
+-- true if what the tutor shows changed. Without a keymap (tests, an error), the defaults stay.
+function D:refresh_keys()
+  if not self.io.keymap then return false end
+  -- The app's Settings shortcuts apply when the app runs on this machine (it has a pid here).
+  local local_app = next(self.app_pids or {}) ~= nil
+  local ok, bindings = pcall(self.io.keymap, local_app)
+  if not ok then self:log("keys: " .. tostring(bindings)); return false end
+  local plan = keys.plan(bindings)
+  local sig = keys.signature(plan)
+  if sig == self.keys_sig then return false end
+  self.keys_sig = sig
+  keys.set(plan)
+  if sig ~= "" then self:log("keys: showing the learner's own for " .. sig:gsub("\n", ", ")) end
+  return true
+end
+
+-- Called every second: the Settings shortcuts live in a small file the app writes; reread the
+-- keymap only when it changed.
+function D:poll_keys()
+  if not self.io.shortcuts_stamp then return false end
+  local ok, stamp = pcall(self.io.shortcuts_stamp)
+  if not ok or stamp == self.shortcuts_stamp then return false end
+  local first = self.shortcuts_stamp == nil
+  self.shortcuts_stamp = stamp
+  if first then return false end
+  return self:refresh_keys()
 end
 
 -- Ask the AI (lib/agents.lua, lib/ask.lua): offered once when an agent is on this Mac. Then ?
@@ -126,9 +158,16 @@ end
 
 function D:ask_submit()
   local ov, a = self.overlay, ask_record(self.store)
-  local system, prompt = ask.prompt({ chapters = self.chapters, journal = a.journal, qa = a.qa,
-    where = ask.where(self.flow:model(), self.chapters[self.idx]) .. "\n" .. ask.layout(self.ids and self.io.view(self.ids.lab)),
+  -- The learner's own shortcuts in what the tutor wrote (where they are, what happened), so the
+  -- agent names the keys they press. Their questions and the agent's answers stay as they were.
+  local journal = {}
+  for i, l in ipairs(a.journal) do journal[i] = keys.localize(l) end
+  local system, prompt = ask.prompt({ chapters = self.chapters, journal = journal, qa = a.qa,
+    where = keys.localize(ask.where(self.flow:model(), self.chapters[self.idx])) .. "\n" .. ask.layout(self.ids and self.io.view(self.ids.lab)),
     question = ov.text })
+  if keys.active() then
+    prompt = "The shortcuts below are the learner's own; some differ from Rex's defaults.\n\n" .. prompt
+  end
   local ok, n = pcall(self.opts.ask_run or function() end, self.store.agent, system, prompt)
   if not (ok and n) then
     ov.state, ov.answer = "answer", "Couldn't start " .. ov.agent .. ". Is it signed in?"
@@ -565,11 +604,22 @@ function D:choose_model()
   return { mode = "choose", chapters = list }
 end
 
+-- Questions due for review that can be asked with the learner's keys (lib/keys.lua).
+function D:due_count()
+  local n = 0
+  for _, id in ipairs(leitner.due(self.store, #self.store.done_chapters)) do
+    local it = self.items_by_id[id]
+    if not it or keys.askable(it) then n = n + 1 end
+  end
+  return n
+end
+
 function D:start_review()
   local due = leitner.due(self.store, #self.store.done_chapters)
   local items = {}
   for _, id in ipairs(due) do
-    if self.items_by_id[id] then items[#items + 1] = self.items_by_id[id] end
+    local it = self.items_by_id[id]
+    if it and keys.askable(it) then items[#items + 1] = it end
     if #items >= REVIEW_MAX then break end
   end
   if #items == 0 then
@@ -699,7 +749,7 @@ function D:key_inner(k)
     return
   end
   if k == "m" and not typing(self) then
-    self.overlay = { mode = "menu", due = #leitner.due(self.store, #self.store.done_chapters),
+    self.overlay = { mode = "menu", due = self:due_count(),
       helper = #self:helper_agents() > 0 }
     return
   end
@@ -725,6 +775,7 @@ end
 -- Does the current step want this server event? Checked before anything is fetched, so the
 -- endless CLI clients joining and leaving on a busy Mac cost nothing.
 function D:wants_server(name, ev)
+  if name == "keymap_changed" then return true end -- the config file was reloaded: reread the keys
   local f = self.flow
   if not f or f.phase ~= "steps" or self.overlay then return false end
   local st = f.engine:current()
@@ -738,6 +789,13 @@ function D:wants_server(name, ev)
 end
 
 function D:server_event(name, ev)
+  if name == "keymap_changed" then
+    if self.io.keymap then self.app_pids = self.io.app_pids() end
+    self:refresh_keys()
+    local f = self.flow
+    local st = f and f.phase == "steps" and not self.overlay and f.engine:current()
+    if not (st and st.server and st.server.keymap_changed) then return end
+  end
   if not self:wants_server(name, ev) then return end
   if name == "client_joined" then self.pids_at = nil end -- a new app process: re-read who's the app
   local ctx = self:ctx(nil)
@@ -1003,7 +1061,10 @@ function D:model()
     m.stuck = m.hint ~= nil or (m.step == self.step_seen and self.now() - (self.step_since or self.now()) >= 120)
   end
   if m.mode == "step" and m.step and m.step.where then m.here = self:here(m.step) end
-  if m.mode == "intro" then m.course = self:course_model(); m.keyboard = driver.keyboard_note(self.opts.keyboard) end
+  if m.mode == "intro" then
+    m.course = self:course_model(); m.keyboard = driver.keyboard_note(self.opts.keyboard)
+    m.own_keys = keys.active() ~= nil
+  end
   return m
 end
 

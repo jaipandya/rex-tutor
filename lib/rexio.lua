@@ -323,4 +323,42 @@ function rexio.status(state, msg)
   io.flush()
 end
 
+-- The learner's keymap (lib/keys.lua). Read-only: the tutor reads the Mac app's Settings shortcuts
+-- file and asks the server what each key does; it changes neither.
+local SHORTCUTS = "/Library/Application Support/com.superlogical.rex/Shortcuts/shortcuts.json"
+
+-- The Settings shortcuts file's contents, or nil (no file, not a Mac, too big to be one).
+local function read_shortcuts()
+  local home = os.getenv("HOME")
+  if not home or home == "" or home:sub(1, 1) ~= "/" then return nil end
+  local f = io.open(home .. SHORTCUTS, "rb")
+  if not f then return nil end
+  local raw = f:read(require("lib.keys").MAX_FILE + 1)
+  f:close()
+  if not raw or #raw > require("lib.keys").MAX_FILE then return nil end
+  return raw
+end
+
+-- What changes when the app's Settings shortcuts change: the file itself (it's small).
+function rexio.shortcuts_stamp() return read_shortcuts() or "" end
+
+-- client.keymap with the app's defaults for what the course teaches, the Settings shortcuts (when
+-- the app runs on this machine) and, from the server, the config file's bindings. Returns the
+-- resolved bindings. Sends no actions, so the server keeps nothing for this connection.
+function rexio.keymap(with_settings)
+  local keys = require("lib.keys")
+  local req = { defaults = { keys.default_layer() }, server_actions = "none" }
+  local layer = with_settings and keys.settings_layer(read_shortcuts(), rex.json.decode) or nil
+  if layer then req.overrides = { layer } end
+  local r, err = rex.call("client.keymap", req)
+  if not r and req.overrides then
+    -- The server refused the Settings shortcuts (a newer file format, say): go on without them,
+    -- so the config file's bindings still count.
+    req.overrides = nil
+    r, err = rex.call("client.keymap", req)
+  end
+  if not r then error("keymap: " .. tostring(err), 0) end
+  return r.bindings or {}
+end
+
 return rexio
