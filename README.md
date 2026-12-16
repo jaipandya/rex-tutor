@@ -40,7 +40,8 @@ few lines.
 
 - **It knows where you are.** Each question goes with your chapter and step, a short list of what
   you've done so far, your last few questions, and the names of the tabs and panes in the Tutor
-  session. So "why?" makes sense as a follow-up.
+  session. So "why?" makes sense as a follow-up. Shortcuts in it are your own, if you've changed
+  any.
 - **It won't do the steps for you.** Ask it to skip a step, show the hint or go to a chapter and it
   offers a button; nothing moves until you press **g**. It's off during the end-of-chapter
   questions.
@@ -51,6 +52,15 @@ few lines.
   sign-in: the tutor adds no keys or accounts.
 
 Change your mind any time: **m**, then **a**. Without it, the tutor works exactly the same.
+
+## Your own shortcuts
+
+Rebound a key? The tutor shows yours. If you've moved the command palette off ⇧⌘P, in
+`~/.config/rex/init.lua` or in the app's Settings, every step, hint and question names your key
+instead, and it updates as soon as you change it. A question that no longer makes sense with
+your keys (say, "which shortcut opens the palette?" when you've removed that shortcut) is
+skipped. Shortcuts you set in the Mac app's Settings count when the tutor runs on the same Mac
+as the app; on a remote server, it goes by that server's config file.
 
 ## What you'll learn
 
@@ -118,6 +128,10 @@ Ask the AI on or off. **?** asks the AI, once it's on.
 - **Settings:** none. Agent setup (`rex skill setup`) is offered in the Agents chapter, and only
   happens if you run it.
 - It reads your Mac's keyboard layout, to mention when a shortcut may be on another key.
+- **Shortcuts:** it asks your Rex server what each key does (`client.keymap`, which reads
+  nothing new and changes nothing) and, when the app runs on this Mac, reads the shortcuts you set
+  in its Settings (`~/Library/Application Support/com.superlogical.rex/Shortcuts/shortcuts.json`).
+  It only reads them, and only to show your keys.
 - **Agents:** when it starts, it checks which of Claude Code and Codex are installed
   (`rex skill status`, and running `--version`), to offer Ask the AI.
 
@@ -167,6 +181,7 @@ coach.lua           the tutor program (runs hidden in the Tutor session)
 lib/driver.lua      runs a chapter: fixtures, following you between tabs, focus, reading output
 lib/flow.lua        one chapter: intro → steps → questions → final build → done
 lib/render.lua      every screen, drawn to fit 48 columns
+lib/keys.lua        your own shortcuts: which of the course's keys you've rebound, and to what
 lib/rexio.lua       the only module that talks to Rex, and only to what the tutor owns
 lib/ask.lua         Ask the AI: the prompt it sends, the commands that run it, plain-text answers
 lib/agents.lua      which AI agents are on this Mac
