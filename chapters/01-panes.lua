@@ -60,7 +60,7 @@ return {
       app = "⌘W", cli = 'rex block close "$REX_BLOCK"',
       why = "$REX_BLOCK is the ID of the pane you're typing in. Every Rex terminal has one.",
       done_title = "Closed a pane",
-      learn = "Closing a pane ends the program in it. Closed the wrong one? That's the next step.",
+      learn = "Closing a pane ends the program in it. If that program is busy, Rex may ask first: press ⌘W again to say yes. Closed the wrong one? That's the next step.",
       habit = "Close panes you've finished with. A tab with fewer panes is easier to read.",
       hint = "Click a pane you don't need and press ⌘W.", closes = { "A" },
       on_arm = function(ctx)
@@ -73,8 +73,8 @@ return {
       app = "⇧⌘T (Undo Close)", also_confirm = true,
       done_title = "Brought the pane back",
       why = "Closed something by mistake? Undo Close reopens it.",
-      learn = "Undo Close reopens the pane you closed most recently. Press it again to reopen the one before.",
-      hint = "Press ⇧⌘T while you're in the Panes tab.",
+      learn = "Undo Close reopens the pane you closed most recently. Press it again to reopen the one before. It only works for a while after you close something, so don't wait too long.",
+      hint = "Press ⇧⌘T while you're in the Panes tab. Nothing came back? You may have waited too long, or turned Undo Close off in Settings (⌘,). Press ⏎ to carry on.",
       -- The pane the last step closed, back again (the same pane, not a new split).
       on_arm = function(ctx)
         snap.gone = {}

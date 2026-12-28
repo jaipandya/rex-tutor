@@ -1,4 +1,4 @@
--- Chapter 2 · Tabs — new, switch, rename, move a pane between tabs, close.
+-- Chapter 2 · Tabs — new, switch, rename, move a pane between tabs, swap and resize panes, close.
 local check = require("lib.check")
 
 local snap = {}
@@ -30,10 +30,58 @@ local switch = { id = "switch", kind = "switch_tab", title = "Switch to the Hell
   hint = "⇧⌘] moves one tab along. Keep pressing it; Hello is in this session's tabs.",
   pass = function(ctx) return check.label(ctx, "HELLO") == "visited" end }
 
+-- Swapping and resizing work in any tab with two panes. After the step before, M and T share one, so
+-- the steps name them; if they don't (it was skipped, or this is a resumed session), they say how to
+-- get two panes first.
+local swap = { id = "swap", kind = "swap_panes", title = "Swap two panes", app = "⌥⇧⌘ + an arrow key",
+  hint = "The arrow has to point at another pane in the same tab.",
+  done_title = "Swapped two panes",
+  why = "⌥⇧⌘ and an arrow swaps your pane with its neighbour on that side. Both programs keep running.",
+  learn = "The panes traded places and nothing restarted. ⌥⌘ and an arrow moves you; with shift added, it moves the pane.",
+  habit = "Split on the wrong side? Swap the panes instead of closing one and starting again.",
+  pass = function(ctx) return check.rearranged(ctx, snap.tabs or {}) end }
+swap.on_arm = function(ctx)
+  snap.tabs = check.arrangement(ctx)
+  local w = check.same_window(ctx, "M", "T") and check.win(ctx, "M")
+  if w then
+    local tab = (w.label and w.label ~= "") and ("the " .. w.label .. " tab") or "the same tab"
+    swap.title = "Swap panes M and T"
+    swap.setup = "M and T are both in " .. tab .. " now. Click pane M."
+    swap.where = { pane = "M", here = "You're in pane M, with T next to it." }
+    swap.app = "⌥⇧⌘ + the arrow towards T"
+    swap.cli = "rex swap M T"
+    swap.hint = "Click pane M, hold ⌥⇧⌘ and press the arrow that points at pane T."
+  else
+    swap.title = "Swap two panes"
+    swap.setup = "In a tab with two panes, click one of them. No such tab? Split a pane first, with ⌘D."
+    swap.where = nil
+    swap.app = "⌥⇧⌘ + an arrow key"
+    swap.cli = nil
+    swap.hint = "The arrow has to point at another pane in the same tab. ⌘D makes one on the right: then ⌥⇧⌘ and the left arrow swaps them."
+  end
+end
+
+local resize = { id = "resize", kind = "resize_pane", title = "Make one pane bigger",
+  app = "Drag the line between two panes",
+  done_title = "Resized two panes",
+  why = "What one pane gains, the other gives up.",
+  learn = "Drag the line any time. To make them all even again: ⇧⌘P, Balance Splits.",
+  habit = "Give the room to the pane you're reading. A log you only glance at can be narrow.",
+  hint = "Move the pointer onto the gap between the two panes until it changes shape, then drag.",
+  pass = function(ctx) return check.resized(ctx, snap.tabs or {}) end }
+resize.on_arm = function(ctx)
+  snap.tabs = check.arrangement(ctx)
+  local two = false
+  for _, w in ipairs(ctx.view.windows or {}) do if check.count(w) >= 2 then two = true end end
+  resize.setup = (not two) and "You need a tab with two panes. Split one first, with ⌘D." or nil
+  resize.hint = (two and "" or "No line to drag? Press ⌘D to split your pane. ") ..
+    "Move the pointer onto the gap between the two panes until it changes shape, then drag."
+end
+
 return {
-  id = "02-tabs", tier = 1, title = "Tabs", minutes = 10,
+  id = "02-tabs", tier = 1, title = "Tabs", minutes = 12,
   intro = {
-    "Tabs group panes for one activity, such as Code, Server or Tests. Every session has its own tabs.",
+    "Tabs group panes for one activity, such as Code, Server or Tests. Every session has its own tabs. You'll also move panes between tabs, swap them and resize them.",
     "In the rex CLI a tab is called a window. That's the only naming surprise, promise.",
   },
   diagram = table.concat({
@@ -81,6 +129,8 @@ return {
       habit = "Move a pane instead of restarting its program somewhere else. It keeps running, history and all.",
       hint = "M and T are pane labels; rex move accepts labels.",
       pass = function(ctx) return check.same_window(ctx, "M", "T") end },
+    swap,
+    resize,
     { id = "close_tab", kind = "close_tab", title = "Close a tab you don't need",
       app = "⌥⌘W", cli = "rex window close <tab>",
       done_title = "Closed a tab",
@@ -113,6 +163,14 @@ return {
       prompt = "This fails: rex tab new Logs. Which is right?",
       choices = { "rex window new Logs", "rex new Logs", "rex tab create Logs", "rex split Logs" }, correct = 1,
       why = "In the CLI a tab is a window. rex new makes a whole session." },
+    { id = "tabs.swap", taught = "swap", chapter = "02-tabs", format = "predict",
+      prompt = "Two panes are side by side and you're in the left one. You press ⌥⇧⌘ and the right arrow. What happens?",
+      choices = { "They swap places", "You move to the right pane", "The left pane closes", "A third pane opens" }, correct = 1,
+      why = "⌥⇧⌘ and an arrow moves the pane itself. ⌥⌘ and an arrow only moves you." },
+    { id = "tabs.balance", taught = "resize", chapter = "02-tabs", format = "fix",
+      prompt = "After some dragging, your panes are all different sizes. What makes them even again?",
+      choices = { "⇧⌘P, Balance Splits", "⌘0", "⇧⌘↩", "Closing the tab and starting again" }, correct = 1,
+      why = "Balance Splits, in ⇧⌘P, evens them out. ⌘0 resets the text size and ⇧⌘↩ zooms one pane." },
   },
   boss = {
     goal = "Build this layout.",
@@ -125,5 +183,5 @@ return {
     "Tests: a test watcher.",
     "⌘1, ⌘2 and ⌘3 take you to each. ⇧⌘P finds them by name.",
   } },
-  reflect = { mastered = { "new tab", "switch tabs", "rename", "move a pane between tabs", "close a tab" } },
+  reflect = { mastered = { "new tab", "switch tabs", "rename", "move a pane between tabs", "swap and resize panes", "close a tab" } },
 }

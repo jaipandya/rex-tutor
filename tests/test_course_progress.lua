@@ -17,17 +17,17 @@ end
 
 t.describe("course progress on a chapter's first screen", function()
   t.it("names the part, lists its chapters, and counts the course", function()
-    local done = { "express", "01-panes", "02-tabs", "03-palette", "tier1-boss", "04-sessions", "05-running", "06-floating",
+    local done = { "express", "01-panes", "02-tabs", "03-palette", "03b-copy", "tier1-boss", "04-sessions", "05-running", "06-floating",
       "tier2-boss", "07-server", "08-everywhere" }
     local d = setup("09-agents", done)
     local m = d:model()
     t.eq(m.mode, "intro")
     t.eq(m.course.part, 3); t.eq(m.course.parts, 4); t.eq(m.course.name, "Rex everywhere")
-    t.eq(m.course.done, 11); t.eq(m.course.total, 17)
+    t.eq(m.course.done, 12); t.eq(m.course.total, 18)
     local text = render.strip(render.screen(m, 48, 60))
     t.ok(text:find("Rex everywhere", 1, true) and text:find("Part 3 of 4", 1, true), text)
     t.ok(text:find("✓ The server", 1, true) and text:find("▸ Agents", 1, true) and text:find("about 8 min", 1, true), text)
-    t.ok(text:find("11 of 17 chapters done", 1, true), text)
+    t.ok(text:find("12 of 18 chapters done", 1, true), text)
   end)
 
   t.it("every chapter's first screen fits 48 columns", function()

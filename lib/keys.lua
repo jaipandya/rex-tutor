@@ -40,21 +40,27 @@ local TAUGHT = {
   ["⌘="] = { action = "client.font.increase", title = "Increase Font Size", keys = { "cmd+=", "shift+cmd+=" } },
   ["⌘−"] = { action = "client.font.decrease", title = "Decrease Font Size", keys = { "cmd+-" } },
   ["⌘0"] = { action = "client.font.reset", title = "Reset Font Size", keys = { "cmd+[Digit0]" } },
+  ["⌘F"] = { action = "client.find.open", title = "Find", keys = { "cmd+f" } },
+  ["⇧⌘C"] = { action = "pane.copy_mode.enter", title = "Enter Copy Mode", keys = { "shift+cmd+c" } },
   ["⌘9"] = { action = "client.tab.goto", args = { index = -1 }, title = "Go to Last Tab", keys = { "cmd+[Digit9]" } },
 }
 for i = 1, 8 do
   TAUGHT["⌘" .. i] = { action = "client.tab.goto", args = { index = i }, title = "Go to Tab " .. i, keys = { "cmd+[Digit" .. i .. "]" } }
 end
--- "⌥⌘ and an arrow": the modifiers alone stand for the four Focus Pane actions.
-local FOCUS = {
-  { action = "pane.focus.left", key = "left" }, { action = "pane.focus.right", key = "right" },
-  { action = "pane.focus.up", key = "up" }, { action = "pane.focus.down", key = "down" },
-}
+-- "⌥⌘ and an arrow": the modifiers alone stand for the four Focus Pane actions, and ⌥⇧⌘ for the
+-- four Move Pane actions.
+local function arrows(token, default, action)
+  local f = { token = token, default = default }
+  for i, dir in ipairs({ "left", "right", "up", "down" }) do f[i] = { action = action .. dir, key = dir } end
+  return f
+end
+local ARROWS = { arrows("⌥⌘", "alt+cmd+", "pane.focus."), arrows("⌥⇧⌘", "alt+shift+cmd+", "pane.move.") }
 keys.TAUGHT = TAUGHT
 
 -- Shortcuts in the text that are deliberately left alone: examples of your own binding (⇧⌘H, ⇧⌘L),
--- and keys that aren't Rex bindings (⌘Q quits any Mac app; ⌘Z is a wrong answer in a quiz).
-keys.LITERAL = { ["⇧⌘H"] = true, ["⇧⌘L"] = true, ["⌘Q"] = true, ["⌘Z"] = true }
+-- and keys that aren't Rex bindings (⌘Q quits any Mac app, ⌘C and ⌘V copy and paste in any; ⌘Z is a
+-- wrong answer in a quiz).
+keys.LITERAL = { ["⇧⌘H"] = true, ["⇧⌘L"] = true, ["⌘Q"] = true, ["⌘Z"] = true, ["⌘C"] = true, ["⌘V"] = true }
 
 -- The app's default bindings (Rex 1.0) for those actions, and every other default on the same
 -- keys, so the server can stack the learner's bindings over them as the app does. Captured from
@@ -81,6 +87,9 @@ local DEFAULTS = {
   { "cmd+p", "pane.go_to" }, { "cmd+k", "session.switch" }, { "cmd+n", "session.new" },
   { "cmd+,", "client.settings" }, { "shift+cmd+p", "client.palette.toggle" },
   { "cmd+w", "client.close" }, { "cmd+w", "pane.close" }, { "shift+cmd+n", "client.window.new" },
+  { "cmd+f", "client.find.open" }, { "shift+cmd+c", "pane.copy_mode.enter" },
+  { "alt+shift+cmd+left", "pane.move.left" }, { "alt+shift+cmd+right", "pane.move.right" },
+  { "alt+shift+cmd+up", "pane.move.up" }, { "alt+shift+cmd+down", "pane.move.down" },
 }
 
 function keys.default_layer()
@@ -324,23 +333,25 @@ function keys.plan(bindings)
       plan[token] = g and { text = g, key = true } or { text = e.title, key = false }
     end
   end
-  -- ⌥⌘ (and an arrow): the learner's modifiers, if all four Focus Pane actions are on the arrows
-  -- with the same modifiers. Otherwise it stays as written.
-  local changed, prefix = false, nil
-  for _, f in ipairs(FOCUS) do
-    if not runs(top, "alt+cmd+" .. f.key, f.action) then changed = true end
-  end
-  if changed then
-    for _, f in ipairs(FOCUS) do
-      local b = best_key(top, order, f.action)
-      local mods = b and not b.k:find(" ", 1, true) and b.k:match("^(.-)" .. f.key .. "$")
-      if not mods or mods == "" or (prefix and mods ~= prefix) then prefix = false; break end
-      prefix = mods
+  -- ⌥⌘ and ⌥⇧⌘ (and an arrow): the learner's modifiers, if all four actions are on the arrows with
+  -- the same modifiers. Otherwise it stays as written.
+  for _, family in ipairs(ARROWS) do
+    local changed, prefix = false, nil
+    for _, f in ipairs(family) do
+      if not runs(top, norm({ family.default .. f.key }), f.action) then changed = true end
     end
-    if prefix then
-      local g = {}
-      for m in prefix:gmatch("([^+]+)%+") do g[#g + 1] = MOD_GLYPH[m] end
-      plan["⌥⌘"] = { text = table.concat(g), key = true }
+    if changed then
+      for _, f in ipairs(family) do
+        local b = best_key(top, order, f.action)
+        local mods = b and not b.k:find(" ", 1, true) and b.k:match("^(.-)" .. f.key .. "$")
+        if not mods or mods == "" or (prefix and mods ~= prefix) then prefix = false; break end
+        prefix = mods
+      end
+      if prefix then
+        local g = {}
+        for m in prefix:gmatch("([^+]+)%+") do g[#g + 1] = MOD_GLYPH[m] end
+        plan[family.token] = { text = table.concat(g), key = true }
+      end
     end
   end
   return plan
@@ -397,6 +408,7 @@ end
 
 -- The text with the learner's shortcuts in it (plain text: for answers, prompts, context.json).
 function keys.localize(text)
+  if type(text) == "string" then text = text:gsub("`(%S)`", "%1"):gsub("`Esc`", "Esc") end
   if not ACTIVE or type(text) ~= "string" or not text:find("[\226]") then return text end
   return keys.each(text, keys.swap)
 end

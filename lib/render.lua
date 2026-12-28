@@ -133,7 +133,8 @@ local function mine(p, after)
 end
 
 -- Draw every shortcut in a text (⇧⌘D, ⌘1, ⌥⌘, a lone ⏎) as a keycap; the rest stays as is.
--- A shortcut the learner has rebound is drawn as theirs (lib/keys.lua).
+-- A shortcut the learner has rebound is drawn as theirs (lib/keys.lua). A key on its own, with no
+-- modifier, is written between backticks: `V`, `q`, `Esc`.
 function render.keycaps(text, after)
   local chars = {}
   for ch in text:gmatch(CHAR) do chars[#chars + 1] = ch end
@@ -151,6 +152,10 @@ function render.keycaps(text, after)
       out[#out + 1] = p and mine(p, after) or cap(key, after)
     elseif LONE[ch] then
       out[#out + 1] = cap(ch, after); i = i + 1
+    elseif ch == "`" and chars[i + 2] == "`" and chars[i + 1]:match("^%S$") then
+      out[#out + 1] = cap(chars[i + 1], after); i = i + 3
+    elseif ch == "`" and table.concat(chars, "", i, math.min(i + 4, #chars)) == "`Esc`" then
+      out[#out + 1] = cap("Esc", after); i = i + 5
     else
       out[#out + 1] = ch; i = i + 1
     end
@@ -328,7 +333,7 @@ function screens.step(m, w)
       if cli then add(how, wrap((app and (C.muted .. "or  " .. PANEL_TEXT) or "") .. cli, w - 8)) end
     end
   end
-  local doing = not (s.self_report or s.demo or s.also_confirm)
+  local doing = s.in_pane or not (s.self_report or s.demo or s.also_confirm)
   if #how > 0 then add(out, panel(how, w, doing and pane_cue(w) or nil)) end
   -- The why is explained after the step, on top of the next one; a step with its own `learn`
   -- text keeps the why here, as something to know before doing it.
@@ -665,6 +670,33 @@ function screens.helper(m, w)
   for i, a in ipairs(list) do out[#out + 1] = button(tostring(i), "Use " .. a.name) end
   out[#out + 1] = ""
   add(out, wrap(cap("n") .. C.dust .. "  Not now. Press " .. C.reset .. cap("?") .. C.dust .. " later to turn it on." .. C.reset, w - 2, "  "))
+  return out, {}
+end
+
+-- What's new, once after an update: a few lines, then the new chapter or carry on.
+function screens.news(m, w)
+  local out = { "" }
+  add(out, wrap(C.amber .. C.bold .. "🦖 " .. (m.title or "What's new") .. C.reset, w - 2, "  "))
+  for _, l in ipairs(m.lines or {}) do
+    out[#out + 1] = ""
+    for i, part in ipairs(wrap(render.keycaps(l), w - 6)) do
+      out[#out + 1] = (i == 1 and ("  " .. C.amber .. "•" .. C.reset .. " ") or "    ") .. part
+    end
+  end
+  out[#out + 1] = ""
+  if m.chapter then
+    out[#out + 1] = button("g", "Try it now")
+    out[#out + 1] = ""
+    add(out, wrap(C.dust .. "When you finish it, you're back where you were." .. C.reset, w - 2, "  "))
+    out[#out + 1] = ""
+    out[#out + 1] = "  " .. cap("⏎") .. C.dust .. "  not now, carry on" .. C.reset
+    return out, {}
+  end
+  if m.ahead then
+    add(out, wrap(C.dust .. (m.chapter_name or "The new chapter") .. " is coming up in your course." .. C.reset, w - 2, "  "))
+    out[#out + 1] = ""
+  end
+  out[#out + 1] = button("⏎", "Carry on")
   return out, {}
 end
 

@@ -322,7 +322,7 @@ function Flow:finish()
   self.phase = "celebrate"
   -- "advance" moves the saved position to the next chapter before saving, so quitting from the
   -- celebration or the next intro never replays this chapter.
-  local effects = { { type = "advance" }, { type = "save" }, { type = "status", state = "done", msg = "Chapter complete: " .. self.ch.title }, { type = "bell" } }
+  local effects = { { type = "advance", from = self.ch.id }, { type = "save" }, { type = "status", state = "done", msg = "Chapter complete: " .. self.ch.title }, { type = "bell" } }
   if self.took then
     effects[#effects + 1] = { type = "log", line = "timing: " .. self.ch.id .. " took " .. self.took .. "s (estimate " .. tostring(self.ch.minutes) .. " min)" }
   end
@@ -420,7 +420,7 @@ function Flow:event(ctx, session_id, client_id)
         -- Arm with the view only: the event that passed this step mustn't count for the next one.
         local fresh = {}
         for k, v in pairs(ctx) do fresh[k] = v end
-        fresh.ev, fresh.server_ev, fresh.types, fresh.owners, fresh.via, fresh.output = nil, nil, nil, nil, nil, ""
+        fresh.ev, fresh.server_ev, fresh.types, fresh.owners, fresh.via, fresh.output, fresh.outputs = nil, nil, nil, nil, nil, "", {}
         for _, x in ipairs(self:arm(fresh)) do effects[#effects + 1] = x end
         break
       end

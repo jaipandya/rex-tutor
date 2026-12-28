@@ -104,6 +104,21 @@ function layout.skeleton(win)
   return layer and node_shape(layer.layout) or ""
 end
 
+-- The tab's tree by pane ID, "H(block:1,V(block:2,block:3))", and its split ratios in the same
+-- order: together they tell a swap (same panes, other places) from a resize (same tree, other ratios).
+function layout.tree(win)
+  local ratios = {}
+  local function walk_tree(node)
+    if not node then return "" end
+    if node.block_id then return node.block_id end
+    local s = node.split
+    ratios[#ratios + 1] = s.ratio or 0.5
+    return ((s.direction == "horizontal") and "H" or "V") .. "(" .. walk_tree(s.before) .. "," .. walk_tree(s.after) .. ")"
+  end
+  local layer = tiled_layer(win)
+  return layer and walk_tree(layer.layout) or "", ratios
+end
+
 local function close(a, b) return math.abs(a - b) < EPS end
 
 -- Is block a directly on `side` of block b, sharing the full edge?

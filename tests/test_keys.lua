@@ -262,7 +262,7 @@ t.describe("the course's shortcuts", function()
     local unknown, seen = {}, {}
     local function scan(s)
       keys.each(s, function(token)
-        if not keys.TAUGHT[token] and not keys.LITERAL[token] and token ~= "⌥⌘" and not seen[token] then
+        if not keys.TAUGHT[token] and not keys.LITERAL[token] and token ~= "⌥⌘" and token ~= "⌥⇧⌘" and not seen[token] then
           seen[token] = true; unknown[#unknown + 1] = token
         end
       end)
@@ -275,7 +275,7 @@ t.describe("the course's shortcuts", function()
     end
     walk(chapters, {})
     -- And the tutor's own words: every quoted string in the modules that write to the screen.
-    for _, file in ipairs({ "lib/driver.lua", "lib/render.lua", "lib/flow.lua", "coach.lua", "rex-tutor.lua" }) do
+    for _, file in ipairs({ "lib/driver.lua", "lib/render.lua", "lib/flow.lua", "lib/news.lua", "coach.lua", "rex-tutor.lua" }) do
       local f = assert(io.open(rex.root .. "/" .. file, "rb")); local src = f:read("*a"); f:close()
       for line in src:gmatch("[^\n]+") do
         if not line:match("^%s*%-%-") then

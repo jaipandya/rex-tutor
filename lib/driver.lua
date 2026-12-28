@@ -8,6 +8,7 @@ local check = require("lib.check")
 local agents = require("lib.agents")
 local ask = require("lib.ask")
 local keys = require("lib.keys")
+local news = require("lib.news")
 
 local driver = {}
 local D = {}
@@ -56,8 +57,38 @@ function D:start()
     self.all_done = true
     self.overlay = self:finale_model()
   end
+  self:news_start()
   self:helper_start()
   self:sync_do()
+end
+
+-- What's new (lib/news.lua): once, for someone with progress from an older version. It comes before
+-- anything else on screen, which returns when they move on. If the new chapter is behind them, one
+-- key opens it, and finishing it brings them back to where they are now.
+function D:news_start()
+  local s = self.store
+  local n = news.due(s)
+  s.seen = require("lib.version")
+  if not n or (self.overlay and self.overlay.mode ~= "finale") then return end
+  local at
+  for i, ch in ipairs(self.chapters) do if ch.id == n.chapter then at = i end end
+  local behind = at ~= nil and (self.all_done or at < self.idx) and s.stars[n.chapter] == nil
+  self.overlay = { mode = "news", title = n.title, lines = n.lines, chapter = behind and n.chapter or nil,
+    ahead = (at ~= nil and not self.all_done and at > self.idx) or nil,
+    chapter_name = at and self.chapters[at].title or nil }
+end
+
+function D:news_key(k)
+  local ov = self.overlay
+  if k == "g" and ov.chapter then
+    if self.review then self.review = nil end
+    self.overlay = nil
+    self:visit(ov.chapter)
+  elseif k == "enter" then
+    self.overlay = self.all_done and self:finale_model() or nil
+    self:helper_start()
+    if self.opts.save then self.opts.save(self.store) end
+  end
 end
 
 -- The learner's own shortcuts (lib/keys.lua): read when the tutor starts, when the config file is
@@ -428,11 +459,20 @@ function D:new_flow()
   self:run(self.flow:start())
 end
 
+-- Is the output read so far from the current step?
+function D:reading()
+  local f = self.flow
+  local st = f and f.phase == "steps" and f.engine:current()
+  return st ~= nil and st ~= false and self.read_step == st.id
+end
+
 function D:ctx(ev, view)
   local io, store = self.io, self.store
   view = view or io.view(self.ids.lab)
   self.last_view = view
-  return { view = view, ev = ev, lab = self.fx, signals = self.signals, output = self.read_out or "", outputs = self.read_by or {},
+  return { view = view, ev = ev, lab = self.fx, signals = self.signals,
+    -- What panes printed counts for the step it was printed in, never for the one after.
+    output = self:reading() and self.read_out or "", outputs = self:reading() and self.read_by or {},
     viewer = store.viewer and store.viewer.block, files = self.opts.files_dir,
     -- The name of the tab the learner is in (where the tutor floats), to say exactly where to type.
     -- Tabs never named get "Window 1a2b3c4d" labels: those aren't worth showing.
@@ -517,8 +557,11 @@ function D:run(effects)
     elseif e.type == "advance" then
       local nxt = self.chapters[self.idx + 1]
       local s = self.store
-      if nxt then s.chapter, s.step, s.phase = nxt.id, 1, "intro" else s.phase = "done" end
-      s.quiz_i, s.fx = nil, nil
+      if store_mod.come_back(s, e.from) then -- a visit from What's new: back to where they were
+      else
+        if nxt then s.chapter, s.step, s.phase = nxt.id, 1, "intro" else s.phase = "done" end
+        s.quiz_i, s.fx = nil, nil
+      end
     elseif e.type == "arm" then
       self:run(self.flow:arm(self:ctx(nil)))
     elseif e.type == "demo" then
@@ -533,12 +576,15 @@ function D:run(effects)
     elseif e.type == "bell" then
       if self.opts.bell then self.opts.bell() end
     elseif e.type == "finished" then
-      if self.idx < #self.chapters then
+      -- "advance" has already saved where to go: the next chapter, or, after a visit, back.
+      local to = self.store.phase ~= "done" and self:chapter_index(self.store.chapter) or nil
+      if to then
         -- One tutorial, no choices: the next chapter just follows.
-        self.idx = self.idx + 1
+        self.idx = to
         self:new_flow()
       else
         self.all_done = true
+        self.idx = self:chapter_index(self.store.chapter)
         self.overlay = self:finale_model()
       end
     end
@@ -573,6 +619,16 @@ function D:go_to(id)
   self:new_flow()
   if self.opts.save then self.opts.save(self.store) end
   return true
+end
+
+-- Open a chapter and come back here when it's finished.
+function D:visit(id)
+  local s = self.store
+  if self.all_done then s.phase = "done" end
+  store_mod.visit(s, id)
+  self.idx, self.all_done = self:chapter_index(id), false
+  self:new_flow()
+  if self.opts.save then self.opts.save(s) end
 end
 
 -- A command from outside the coach (the palette writes it to the state dir): "goto <chapter id>"
@@ -638,7 +694,8 @@ function D:pane_task()
   -- Reading pages, and steps confirmed with ⏎ (⌘K away and back, the font size), want the next
   -- key in the tutor, so they keep focus there.
   local s = m.mode == "step" and m.step
-  if s and not (s.read or s.self_report or s.demo) then return "step:" .. tostring(s.id) end
+  -- A self-reported step done in a pane (⌘F, copy mode) says so with in_pane.
+  if s and not (s.read or s.demo or (s.self_report and not s.in_pane)) then return "step:" .. tostring(s.id) end
   if m.mode == "boss" then return "boss" end
   if m.mode == "quiz" and m.phase == "answer" and m.item and m.item.format == "do" then
     return "do:" .. tostring(m.item.id) .. ":" .. tostring(m.n)
@@ -698,7 +755,9 @@ function D:key_inner(k)
         text = "Your progress is saved: start again any time from ⇧⌘P, Tutor." } end
       return
     end
-    if ov.mode == "helper" then
+    if ov.mode == "news" then
+      self:news_key(k)
+    elseif ov.mode == "helper" then
       self:helper_key(k)
     elseif ov.mode == "ask" then
       self:ask_key(k)
@@ -895,7 +954,7 @@ end
 
 -- What each part of the course leaves you able to do, for the finale.
 local PART_WINS = {
-  [1] = "Split, zoom and arrange panes and tabs, and find anything with ⇧⌘P",
+  [1] = "Split, zoom and arrange panes and tabs, find anything with ⇧⌘P, and copy without the mouse",
   [2] = "Run, steer and read programs in any session",
   [3] = "Work on other machines, and alongside AI agents",
   [4] = "Script Rex: layouts, your own actions, events",

@@ -43,6 +43,8 @@ return {
     switch = function(f, lab, fx) f.act_rename_block(lab, fx.HELLO, "visited") end,
     rename = function(f, lab, fx) f.act_rename_window(lab, view(f, lab).windows[1].window_id, "Notes") end,
     move = function(f, lab, fx) f.act_move(lab, fx.M, "right", fx.T) end,
+    swap = function(f, lab, fx) f.act_swap(lab, fx.M, fx.T) end,
+    resize = function(f, lab, fx) f.act_resize(lab, fx.M, 0.7) end,
     close_tab = function(f, lab, fx) local w = win_labeled(f, lab, "shell"); f.act_close_window(lab, w.window_id) end,
     challenge = function(f, lab, fx)
       local wid, b = f.act_new_window(lab, "shell", "shell")
@@ -56,6 +58,11 @@ return {
     -- App-only changes, seen through the tutor's window size (ctx.signals).
     font = function() return { signals = { font_bigger = 1, font_smaller = 1, wider = 0, narrower = 0 } } end,
     sidebar = function() return { signals = { wider = 1, narrower = 1, font_bigger = 0, font_smaller = 0 } } end,
+  },
+  ["03b-copy"] = {
+    line = function(f, lab, fx) return { outputs = { [fx.PASTE] = "  > error: build failed, ticket QX7341\n" } } end,
+    word = function(f, lab, fx) return { outputs = { [fx.PASTE] = "  > QX7341\n" } } end,
+    challenge = function(f, lab, fx) return { outputs = { [fx.PASTE] = "  > release code: MANGO58\n" } } end,
   },
   ["04-sessions"] = {
     list = function() return { output = "LABEL                   ID\nTutor   782726\n" } end,

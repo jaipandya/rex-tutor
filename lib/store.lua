@@ -2,6 +2,7 @@
 local store = {}
 
 store.SCHEMA = 1
+store.UNKNOWN_VERSION = "0"
 store.NOTICE_RESET = "Your saved progress couldn't be read; started fresh (backup kept)."
 
 function store.default_path()
@@ -14,6 +15,7 @@ function store.default()
     done_chapters = {}, stars = {}, leitner = {}, timings = {},
     stats = { hints = 0, skips = 0 },
     owned = { sessions = {}, windows = {}, blocks = {} },
+    seen = require("lib.version"),
   }
 end
 
@@ -41,6 +43,9 @@ function store.load(path)
   if not data then return store.default(), nil end
   local ok, s = pcall(rex.json.decode, data)
   if ok and type(s) == "table" and s.schema == store.SCHEMA then
+    -- Progress from before the tutor noted which version was last seen (1.2.0 and older): say so, or
+    -- the defaults would fill in today's, and what's new would never be shown.
+    if type(s.seen) ~= "string" then s.seen = store.UNKNOWN_VERSION end
     return fill(s, store.default()), nil
   end
   os.rename(path, path .. ".bak-" .. os.time())
@@ -58,7 +63,25 @@ end
 -- Move the saved position to the start of a chapter (its intro). XP, stars and answers stay.
 function store.go_to(s, chapter_id)
   if type(chapter_id) ~= "string" or chapter_id == "" then return false end
-  s.chapter, s.step, s.phase, s.quiz_i, s.fx = chapter_id, 1, "intro", nil, nil
+  s.chapter, s.step, s.phase, s.quiz_i, s.fx, s.back = chapter_id, 1, "intro", nil, nil, nil
+  return true
+end
+
+-- Visit a chapter and come back: go to its start, remembering where the learner was. When it's
+-- finished, store.come_back returns them there. Choosing any other chapter forgets it.
+function store.visit(s, chapter_id)
+  local back = { chapter = s.chapter, step = s.step, phase = s.phase, quiz_i = s.quiz_i, visiting = chapter_id }
+  if not store.go_to(s, chapter_id) then return false end
+  s.back = back
+  return true
+end
+
+-- The chapter just finished was a visit: restore the saved position. Returns true if it was.
+function store.come_back(s, finished_id)
+  local b = s.back
+  if type(b) ~= "table" or b.visiting ~= finished_id or type(b.chapter) ~= "string" then return false end
+  s.chapter, s.step, s.phase, s.quiz_i = b.chapter, tonumber(b.step) or 1, b.phase, tonumber(b.quiz_i)
+  s.fx, s.back = nil, nil
   return true
 end
 

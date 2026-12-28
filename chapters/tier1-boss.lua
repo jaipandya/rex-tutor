@@ -1,4 +1,4 @@
--- Tier 1 boss — everything from chapters 0–3, mixed up. No new ideas, no hints.
+-- Tier 1 boss — everything from this part, mixed up. No new ideas, no hints.
 return {
   id = "tier1-boss", tier = 1, tier_end = 1, title = "Recap", minutes = 5,
   intro = {
@@ -22,6 +22,10 @@ return {
       prompt = "You want to keep an eye on your server's logs while you code. Best move?",
       choices = { "Split your pane with ⌘D", "Start a new session", "Zoom your editor", "Quit and reopen Rex" }, correct = 1,
       why = "Split to watch two things at once. A new session is for a different project." },
+    { id = "tier1.copy", taught = "03b-copy:line", chapter = "tier1-boss", format = "choice",
+      prompt = "An error scrolled away a while ago and you want the whole line on your clipboard. Quickest way?",
+      choices = { "⇧⌘C, `/` error ⏎, `V`, `y`", "Zoom the pane and read it out", "Close the pane and undo it", "⌘K, then error" }, correct = 1,
+      why = "Copy mode searches, selects the line and copies it, all from the keyboard." },
   },
   boss = {
     goal = "Final build: a 2×2 grid.",

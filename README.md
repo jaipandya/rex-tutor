@@ -19,7 +19,7 @@ Rex Tutor runs **inside Rex**. Each step shows the app shortcut and, where there
 command that does the same, and you use whichever you like. When you've done it, the tutor explains what just happened, why it
 matters and a good habit to keep, then moves on.
 
-It takes you from your first split to your first script in 17 chapters, about two hours in all,
+It takes you from your first split to your first script in 18 chapters, about two hours in all,
 and you can stop and resume at any point.
 
 ## Questions that stick
@@ -67,7 +67,7 @@ as the app; on a remote server, it goes by that server's config file.
 | Part | Chapters |
 |---|---|
 | Introduction | Sessions, panes, tabs and the command palette in ten minutes, and why your work survives quitting the app |
-| 1 · Getting around | Panes · Tabs · Palette & polish · Recap |
+| 1 · Getting around | Panes · Tabs (and swapping and resizing panes) · Palette & polish · Find and copy (⌘F, and copy mode with Vim's keys) · Recap |
 | 2 · Sessions and running things | Sessions · Running things (`rex run`, `send`, `send-key`, `capture`, `--wait`) · Floating panes · Recap |
 | 3 · Rex everywhere | The server · Beyond this Mac (SSH, Tailscale, `rex hosts`, `rex -S`, `rex open`, `forward`, `cp`, iPhone and iPad) · Agents (skill and hook, program status, Activity) · Recap |
 | 4 · Make Rex yours | Your first script · Your own actions and keys · Reacting to events · Final recap |
@@ -91,6 +91,20 @@ rex do rex-tutor/dist/rex-tutor.lua install=true
 
 The installer copies the tutor to `~/.local/share/rex-tutor/` and adds the palette entries (see
 [What it touches](#what-it-touches)), so you can delete the clone afterwards.
+
+## Update
+
+Close the tutor first (palette, **Close Tutor**), then get the latest version and install it over the
+old one. Your progress stays.
+
+```sh
+curl -fL -o /tmp/rex-tutor.lua https://github.com/jaipandya/rex-tutor/releases/latest/download/rex-tutor.lua
+rex do /tmp/rex-tutor.lua install=true
+```
+
+The next time you start it, the tutor tells you what's new, once. If a new chapter is behind you, one
+key opens it, and finishing it brings you back to where you were. The tutor never checks for updates
+itself: to hear about them, watch this repository's releases on GitHub.
 
 ## Start
 
@@ -184,6 +198,7 @@ lib/render.lua      every screen, drawn to fit 48 columns
 lib/keys.lua        your own shortcuts: which of the course's keys you've rebound, and to what
 lib/rexio.lua       the only module that talks to Rex, and only to what the tutor owns
 lib/ask.lua         Ask the AI: the prompt it sends, the commands that run it, plain-text answers
+lib/news.lua        what's new, shown once after an update
 lib/agents.lua      which AI agents are on this Mac
 lib/context.lua     context.json: where the learner is, for AI agents to read
 chapters/*.lua      the course; chapters/index.lua sets the order

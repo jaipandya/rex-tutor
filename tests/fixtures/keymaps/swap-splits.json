@@ -45,6 +45,12 @@
     {"action": "client.font.decrease", "keys": ["cmd+-"], "source": "default"},
     {"action": "client.font.reset", "keys": ["cmd+[Digit0]"], "source": "default"},
     {"action": "client.sidebar.toggle", "keys": ["cmd+/"], "source": "default"},
-    {"action": "client.sidebar.activity.toggle", "keys": ["cmd+."], "source": "default"}
+    {"action": "client.sidebar.activity.toggle", "keys": ["cmd+."], "source": "default"},
+    {"action": "pane.move.left", "keys": ["alt+shift+cmd+left"], "source": "default"},
+    {"action": "pane.move.right", "keys": ["alt+shift+cmd+right"], "source": "default"},
+    {"action": "pane.move.up", "keys": ["alt+shift+cmd+up"], "source": "default"},
+    {"action": "pane.move.down", "keys": ["alt+shift+cmd+down"], "source": "default"},
+    {"action": "client.find.open", "keys": ["cmd+f"], "source": "default"},
+    {"action": "pane.copy_mode.enter", "keys": ["shift+cmd+c"], "source": "default"}
   ]
 }

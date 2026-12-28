@@ -115,6 +115,56 @@ function check.measure(ctx, what)
   return n
 end
 
+-- Moving and resizing panes, in any tab: note every tab's tree when the step starts, then look for a
+-- change that isn't something else (a split, a closed pane, a pane from another tab).
+local function pane_set(tree)
+  local ids = {}
+  for id in tree:gmatch("[^HV(),]+[^(),]*") do ids[#ids + 1] = id end
+  table.sort(ids)
+  return table.concat(ids, ",")
+end
+
+function check.arrangement(ctx)
+  local out = {}
+  for _, w in ipairs(ctx.view.windows or {}) do
+    local tree, ratios = layout.tree(w)
+    out[w.window_id] = { tree = tree, ratios = ratios, panes = pane_set(tree) }
+  end
+  return out
+end
+
+-- Did a tab's panes change places since `snap`? The same panes, in another order. A tab whose panes
+-- came or went is noted afresh, so what happens there next still counts.
+function check.rearranged(ctx, snap)
+  for wid, now in pairs(check.arrangement(ctx)) do
+    local was = snap[wid]
+    if not was or was.panes ~= now.panes then snap[wid] = now
+    elseif was.tree ~= now.tree then return true end
+  end
+  return false
+end
+
+-- Did the line between two panes move since `snap`? The same panes in the same places, with
+-- another share of the room.
+local MOVED = 0.02
+function check.resized(ctx, snap)
+  for wid, now in pairs(check.arrangement(ctx)) do
+    local was = snap[wid]
+    if not was or was.tree ~= now.tree then snap[wid] = now
+    else
+      for i, r in ipairs(now.ratios) do if math.abs(r - (was.ratios[i] or r)) >= MOVED then return true end end
+    end
+  end
+  return false
+end
+
+-- What the named pane printed since the step started, without spaces and line breaks, so a line the
+-- terminal wrapped still reads as one.
+function check.squashed(ctx, name)
+  local id = ctx.lab and ctx.lab[name]
+  return id and (((ctx.outputs or {})[id] or ""):gsub("%s+", "")) or ""
+end
+
 -- A "type this command" step: did a pane print TEXT since the step started? (ctx.output)
 function check.output_has(ctx, text)
   return (ctx.output or ""):find(text, 1, true) ~= nil

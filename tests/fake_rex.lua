@@ -351,6 +351,18 @@ function fake.new(opts)
     aw.focused_block_id = block_id
     s.active_window_id = aw.window_id
   end
+  -- Swap two panes' places (⌥⇧⌘ and an arrow, or rex swap): the tree keeps its shape.
+  function f.act_swap(session_id, a, b)
+    local s = f.sessions[session_id]
+    local _, na = find(s, a)
+    local _, nb = find(s, b)
+    na.block_id, nb.block_id = b, a
+  end
+  -- Drag the line beside a pane: its split gets another ratio.
+  function f.act_resize(session_id, block_id, ratio)
+    local _, _, parent = find(f.sessions[session_id], block_id)
+    parent.split.ratio = ratio
+  end
   function f.act_owner(session_id, block_id, owner)
     for _, w in ipairs(f.sessions[session_id].windows) do
       for _, l in ipairs(w.layers) do
