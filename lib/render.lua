@@ -700,6 +700,28 @@ function screens.news(m, w)
   return out, {}
 end
 
+-- A chapter this Rex can't show yet.
+local GATE = {
+  version = { "This chapter is about panes that aren't terminals: a file browser, a viewer, and blocks you write yourself.",
+    "Your Rex doesn't have these yet. Update Rex to get them (Rex Server 1.1 or newer).",
+    "Not offered 1.1 yet? It's on the preview channel: Settings, Server, Server Version.",
+    "After you update, I'll offer you this chapter." },
+  install = { "This chapter is about panes that aren't terminals: a file browser, a viewer, and blocks you write yourself.",
+    "It needs the tutor's entries in ⇧⌘P, and they aren't installed, or they're from an older version.",
+    "Install the tutor again, and I'll offer you this chapter." },
+}
+function screens.gate(m, w)
+  local out = { "" }
+  add(out, wrap(C.amber .. C.bold .. (m.title or "") .. C.reset, w - 2, "  "))
+  for _, l in ipairs(GATE[m.reason] or GATE.version) do
+    out[#out + 1] = ""
+    add(out, wrap(render.keycaps(l), w - 2, "  "))
+  end
+  out[#out + 1] = ""
+  out[#out + 1] = button("⏎", m.stay and "Back" or "Carry on")
+  return out, {}
+end
+
 function screens.choose(m, w)
   local out = { "", "  " .. C.bold .. "Go to a chapter" .. C.reset, "  " .. C.dust .. "Your progress stays." .. C.reset, "" }
   for _, ch in ipairs(m.chapters or {}) do

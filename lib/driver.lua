@@ -58,8 +58,64 @@ function D:start()
     self.overlay = self:finale_model()
   end
   self:news_start()
+  self:waiting_start()
   self:helper_start()
   self:sync_do()
+end
+
+-- Some chapters need something only newer Rex servers offer (chapter.requires). The running Rex is
+-- asked what it can do; its version never decides. Without it the tutor says so (the gate) instead
+-- of opening the chapter. Returns true, or false and why ("version" or "install").
+function D:can_show(ch)
+  if not (ch and ch.requires) then return true end
+  if not self.io.supports then return false, "version" end
+  local ok, yes, reason = pcall(self.io.supports, ch.requires, { plugin_path = self.opts.plugin_path })
+  if ok and yes then return true end
+  return false, ok and reason or "version"
+end
+
+-- `stay`: the learner asked for this chapter from somewhere else, so Enter leaves them there.
+-- Otherwise the course has arrived at it, and Enter moves on. Either way it's remembered, to offer
+-- once this Rex can show it.
+function D:show_gate(ch, reason, stay)
+  self.gate = { id = ch.id, title = ch.title, reason = reason, stay = stay }
+  self.store.waiting = self.store.waiting or {}
+  self.store.waiting[ch.id] = true
+end
+
+function D:leave_gate()
+  local g, s = self.gate, self.store
+  self.gate = nil
+  if g.stay then
+    if self.all_done then self.overlay = self:finale_model() end
+  else
+    local nxt = self.chapters[self.idx + 1]
+    if nxt then
+      store_mod.go_to(s, nxt.id)
+      self.idx = self.idx + 1
+      self:new_flow()
+    else
+      s.phase, s.quiz_i, s.fx = "done", nil, nil
+      self.all_done = true
+      self.overlay = self:finale_model()
+    end
+  end
+  if self.opts.save then self.opts.save(s) end
+end
+
+-- A chapter that was waiting for a newer Rex, and this Rex can show it: offer it once.
+function D:waiting_start()
+  local s = self.store
+  for i, ch in ipairs(self.chapters) do
+    if (s.waiting or {})[ch.id] and not (self.overlay and self.overlay.mode ~= "finale") and self:can_show(ch) then
+      s.waiting[ch.id] = nil
+      if s.stars[ch.id] == nil and (self.all_done or i < self.idx) then
+        self.overlay = { mode = "news", title = "Your Rex can do this now", chapter = ch.id, chapter_name = ch.title,
+          lines = { "The chapter " .. ch.title .. " needed a newer Rex. Yours has what it needs now." } }
+        return
+      end
+    end
+  end
 end
 
 -- What's new (lib/news.lua): once, for someone with progress from an older version. It comes before
@@ -437,6 +493,7 @@ function D:unminimize(view)
 end
 
 function D:new_flow()
+  self.gate = nil
   -- A chapter's files (scripts to run, a practice config) go into the tutor's state folder.
   local ch = self.chapters[self.idx]
   if ch and ch.files and self.opts.write_file then
@@ -456,6 +513,8 @@ function D:new_flow()
     client_pid = function(cid) return io.client_pid(cid) end, now = self.now,
     items_by_id = self.items_by_id, chapter_n = self.idx, shuffle = self.opts.shuffle,
   })
+  local ok, reason = self:can_show(ch)
+  if not ok then self:show_gate(ch, reason); return end
   self:run(self.flow:start())
 end
 
@@ -614,6 +673,12 @@ function D:go_to(id)
   local idx
   for i, ch in ipairs(self.chapters) do if ch.id == id then idx = i end end
   if not idx then return false end
+  local ok, reason = self:can_show(self.chapters[idx])
+  if not ok then
+    if not (self.gate and not self.gate.stay) then self:show_gate(self.chapters[idx], reason, true) end
+    self.review, self.overlay = nil, nil
+    return true
+  end
   store_mod.go_to(self.store, id)
   self.idx, self.all_done, self.review, self.overlay = idx, false, nil, nil
   self:new_flow()
@@ -689,7 +754,7 @@ end
 -- What the learner has to do in their own pane right now, if anything: a step, a show-me question
 -- or the final challenge. nil while the tutor itself wants keys (intro, questions, menus).
 function D:pane_task()
-  if self.overlay then return nil end
+  if self.overlay or self.gate then return nil end
   local m = self.review and self.review:model() or self.flow:model()
   -- Reading pages, and steps confirmed with ⏎ (⌘K away and back, the font size), want the next
   -- key in the tutor, so they keep focus there.
@@ -815,6 +880,10 @@ function D:key_inner(k)
   if k == "q" and not typing(self) then
     self.overlay = { mode = "notice", kind = "quit", title = "Close the tutor?",
       text = "This closes the Tutor session. Your progress is saved: start again any time from ⇧⌘P, Tutor." }
+    return
+  end
+  if self.gate then
+    if k == "enter" then self:leave_gate() end
     return
   end
   self:run(self.flow:key(k))
@@ -963,15 +1032,16 @@ local PART_WINS = {
 -- The course is done: a celebration, what the learner can do now, and what's next.
 function D:finale_model()
   local minutes, parts, seen, measured, all_timed = 0, {}, {}, 0, true
-  local timings = self.store.timings or {}
-  for _, c in ipairs(self.chapters) do
+  local timings, waiting, count = self.store.timings or {}, self.store.waiting or {}, 0
+  for _, c in ipairs(self.chapters) do if not waiting[c.id] then
+    count = count + 1
     minutes = minutes + (c.minutes or 0)
     if timings[c.id] then measured = measured + timings[c.id] else all_timed = false end
     local tier = c.tier or 1
     if PART_WINS[tier] and not seen[tier] then seen[tier] = true; parts[#parts + 1] = PART_WINS[tier] end
-  end
+  end end
   -- Every chapter timed? Then say how long it really took, not the estimate.
-  return { mode = "finale", chapters = #self.chapters, minutes = all_timed and math.floor(measured / 60 + 0.5) or minutes,
+  return { mode = "finale", chapters = count, minutes = all_timed and math.floor(measured / 60 + 0.5) or minutes,
     measured = all_timed or nil, wins = parts }
 end
 
@@ -1104,8 +1174,13 @@ function D:here(step)
   return focused == id
 end
 
+function D:gate_model()
+  local g = self.gate
+  return g and { mode = "gate", title = g.title, reason = g.reason, stay = g.stay } or nil
+end
+
 function D:model()
-  local m = self.overlay or (self.review and self.review:model()) or self.flow:model()
+  local m = self.overlay or (self.review and self.review:model()) or self:gate_model() or self.flow:model()
   local ch = self.chapters[self.idx]
   m.chapter_title, m.chapter_n = ch.title, self.idx - 1
   if m.mode == "finale" then m.chapter_title = "Rex tutorial" end

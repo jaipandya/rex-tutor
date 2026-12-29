@@ -30,6 +30,7 @@ local function sessions_by_id()
 end
 
 rexio.LAB_LABEL = "Tutor"
+rexio.VIEWER_FLAVOR = "com.superlogical.viewer.file"
 rexio.ENGINE_LABEL = "Tutor (background)"
 
 -- Blocks in a session, including detached ones (the engine runs detached).
@@ -89,6 +90,23 @@ end
 function rexio.reload_later(rex_bin)
   local q = function(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
   return pcall(rex.exec.start, { "sh", "-c", "sleep 2; " .. q(rex_bin or "rex") .. " config reload >/dev/null 2>&1" }, { detach = true })
+end
+
+-- Can this Rex do what a chapter needs? "blocks": the server makes panes that aren't terminals, and
+-- the installed palette file knows how to declare the practice block. Returns true, or false and
+-- why: "version" (Rex can't) or "install" (the palette file is missing or from an older tutor).
+function rexio.supports(feature, opts)
+  if feature ~= "blocks" then return false, "version" end
+  local found = false
+  for _, c in ipairs((rex.call("block_creator.list") or {}).creators or {}) do
+    for _, fl in ipairs(c.flavors or {}) do if fl.flavor == rexio.VIEWER_FLAVOR then found = true end end
+  end
+  if not found then return false, "version" end
+  local f = opts and opts.plugin_path and io.open(opts.plugin_path, "rb")
+  local src = f and f:read("*a") or ""
+  if f then f:close() end
+  if not src:find("rex_tutor_today", 1, true) then return false, "install" end
+  return true
 end
 
 -- Every session's id and label: names only, never anything inside a session. Lets a step pick a

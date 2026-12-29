@@ -281,7 +281,7 @@ if coach_alive() then
 end
 
 local argv = { REX_BIN, "do", entry, "mode=coach", "keys=" .. state_dir .. "/keys", "state=" .. state_dir,
-  "rex_bin=" .. REX_BIN, "--all" }
+  "rex_bin=" .. REX_BIN, "plugin=" .. INSTALL_DIR .. "/plugin.lua", "--all" }
 if args.chapters then argv[#argv + 1] = "chapters=" .. args.chapters end
 if args.lab_label then argv[#argv + 1] = "lab_label=" .. args.lab_label end
 if args.reload == false then argv[#argv + 1] = "reload=false" end -- tests: never reload the real config

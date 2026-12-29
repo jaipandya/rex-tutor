@@ -149,6 +149,13 @@ function fake.new(opts)
   function f.app_pids() local out = {}; for k, v in pairs(f.apps) do out[k] = v end; return out end
   function f.client_pid(cid) return f.cids[cid] end
   function f.status(state, msg) f.written[#f.written + 1] = { state = state, msg = msg } end
+  -- What this Rex offers: fake.new{ blocks = false } is an older server, "install" one without the
+  -- tutor's palette entries. Tests may change f.blocks later, as an update would.
+  f.blocks = opts.blocks == nil and true or opts.blocks
+  function f.supports(feature)
+    if f.blocks == true then return true end
+    return false, f.blocks == "install" and "install" or "version"
+  end
   function f.close_owned(store, kind, xid)
     local owned = (kind == "block" and store.owned.blocks or store.owned.windows)[xid]
     if not owned then error("not owned: " .. tostring(xid), 0) end

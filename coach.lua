@@ -73,6 +73,7 @@ function M.run(args)
     now = os.time,
     labels = args.coach_label and { coach = args.coach_label, lab = args.lab_label } or nil,
     coach_block = rex.block_id,
+    plugin_path = args.plugin,
     shuffle = true,
     -- AI agents on this Mac, for Ask the AI (looked up once; never in tests).
     agents = args.keys and args.helper ~= false and require("lib.agents").detect() or nil,
