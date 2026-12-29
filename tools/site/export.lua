@@ -1,7 +1,7 @@
 -- Exports what the Rex Tutor page on vimninja.com shows, from the tutor itself, so the page can't drift from the
--- course: the tutor's version and chapters (part, title, minutes, step titles, question count) as course.json, and the
--- first chapter's real tutor screens as panes-frames.json (the same walk as the README's GIFs, tools/demo/frames.lua),
--- up to the first question's answer, which is as far as the page plays.
+-- course: the tutor's version and chapters (part, title, minutes, step titles, question count) as course.json, the
+-- changelog as changelog.json, and the first chapter's real tutor screens as panes-frames.json (the same walk as the
+-- README's GIFs, tools/demo/frames.lua), up to the first question's answer, which is as far as the page plays.
 -- Nothing touches your server. Usage: rex do tools/site/export.lua out=DIR (the site's src/content/rex-tutor)
 local here = debug.getinfo(1, "S").source:gsub("^@", "")
 local root = here:match("^(.*)/tools/site/[^/]*$") or "."
@@ -20,7 +20,7 @@ for _, c in ipairs(index.load()) do
   if #steps == 0 and c.boss and c.boss.goal then steps[1] = { id = "build", title = c.boss.goal } end
   chapters[#chapters + 1] = {
     id = c.id, tier = c.tier, part = driver.TIER_NAMES[c.tier] or ("Part " .. c.tier), title = c.title,
-    minutes = c.minutes, recap = c.tier_end ~= nil, steps = steps, questions = #(c.quiz or {}),
+    minutes = c.minutes, recap = c.tier_end ~= nil, steps = steps, questions = #(c.quiz or {}), requires = c.requires,
   }
 end
 -- the version the bundle ships as (tools/bundle.lua writes it into dist/rex-tutor.lua)
@@ -32,6 +32,12 @@ rex.exec({ "mkdir", "-p", out })
 local f = assert(io.open(out .. "/course.json", "wb"))
 f:write(rex.json.encode({ version = version, chapters = chapters })); f:close()
 print(#chapters .. " chapters → " .. out .. "/course.json")
+
+local log = assert(io.open(root .. "/CHANGELOG.md", "rb"))
+local versions = require("tools.site.changelog").parse(log:read("*a")); log:close()
+local lf = assert(io.open(out .. "/changelog.json", "wb"))
+lf:write(rex.json.encode(versions)); lf:close()
+print(#versions .. " versions → " .. out .. "/changelog.json")
 
 -- the first chapter's screens, through the README's own walk
 local file = out .. "/panes-frames.json"

@@ -19,7 +19,7 @@ Rex Tutor runs **inside Rex**. Each step shows the app shortcut and, where there
 command that does the same, and you use whichever you like. When you've done it, the tutor explains what just happened, why it
 matters and a good habit to keep, then moves on.
 
-It takes you from your first split to your first script in 18 chapters, about two hours in all,
+It takes you from your first split to your first script in 19 chapters, about two hours in all,
 and you can stop and resume at any point.
 
 ## Questions that stick
@@ -70,11 +70,15 @@ as the app; on a remote server, it goes by that server's config file.
 | 1 · Getting around | Panes · Tabs (and swapping and resizing panes) · Palette & polish · Find and copy (⌘F, and copy mode with Vim's keys) · Recap |
 | 2 · Sessions and running things | Sessions · Running things (`rex run`, `send`, `send-key`, `capture`, `--wait`) · Floating panes · Recap |
 | 3 · Rex everywhere | The server · Beyond this Mac (SSH, Tailscale, `rex hosts`, `rex -S`, `rex open`, `forward`, `cp`, iPhone and iPad) · Agents (skill and hook, program status, Activity) · Recap |
-| 4 · Make Rex yours | Your first script · Your own actions and keys · Reacting to events · Final recap |
+| 4 · Make Rex yours | Your first script · Your own actions and keys · Reacting to events · Beyond the terminal (file browser, viewer and Lua blocks; needs Rex Server 1.1) · Final recap |
 
 ## Requirements
 
 Rex 1.0.1 or newer, with the Mac app. Nothing else to install.
+
+One chapter, Beyond the terminal, needs Rex Server 1.1 or newer, which is still a preview. The tutor
+asks your Rex what it can do. If it can't show the chapter yet, the tutor says so and carries on, then
+offers you the chapter once your Rex can.
 
 Optional: [Claude Code](https://claude.com/claude-code) or [Codex](https://github.com/openai/codex),
 signed in, to [ask the AI](#ask-the-ai-if-you-like) while you learn.
@@ -104,7 +108,8 @@ rex do /tmp/rex-tutor.lua install=true
 
 The next time you start it, the tutor tells you what's new, once. If a new chapter is behind you, one
 key opens it, and finishing it brings you back to where you were. The tutor never checks for updates
-itself: to hear about them, watch this repository's releases on GitHub.
+itself: to hear about them, watch this repository's releases on GitHub. What changed in each version
+is in the [changelog](CHANGELOG.md).
 
 ## Start
 
@@ -139,6 +144,9 @@ Ask the AI on or off. **?** asks the AI, once it's on.
   so the palette entries exist, and **Uninstall Tutor** removes exactly that block. The tutor
   reloads your config when it starts and closes, so Close Tutor appears only while it runs. It
   never edits your config otherwise: the actions chapter uses a practice file.
+- **A practice block:** while the Beyond the terminal chapter is open, Rex also runs a small card the
+  tutor wrote (`blocks/rex_tutor_today.lua` in the state folder). When you leave the chapter or close
+  the tutor, it closes the card and Rex stops running it.
 - **Settings:** none. Agent setup (`rex skill setup`) is offered in the Agents chapter, and only
   happens if you run it.
 - It reads your Mac's keyboard layout, to mention when a shortcut may be on another key.
@@ -171,6 +179,7 @@ Add `goto=04-sessions` (any id from `chapters/index.lua`) to start at a chapter.
 rex do tests/run.lua                      # unit tests (no changes to your server)
 rex do tests/run.lua integration=true     # live tests: throwaway sessions, removed afterwards
 rex do tests/playtest.lua                 # a scripted run of the Panes chapter through the bundle
+tests/blocks_live.sh "$(which rex)"       # the blocks chapter on a Rex server of its own
 rex do tools/bundle.lua                   # rebuild dist/rex-tutor.lua
 rex do rex-tutor.lua                      # run from the source tree
 ```
@@ -208,7 +217,8 @@ tools/              the bundler, the README demos (tools/demo/), and the data fo
 
 Each chapter is a Lua table of steps (with how to detect each one), short reading pages, a
 practice workflow and questions; every question names the step that taught it, and a test
-checks it. See `chapters/01-panes.lua` for the shape.
+checks it. See `chapters/01-panes.lua` for the shape. The states around the blocks chapter are drawn in
+[docs/blocks-statechart.md](docs/blocks-statechart.md), and a test walks all of them.
 
 ## License
 

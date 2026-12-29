@@ -3,13 +3,11 @@
 local news = {}
 
 news.LATEST = {
-  version = "1.3.0",
+  version = "1.4.0",
   title = "New in Rex Tutor",
-  chapter = "03b-copy",
+  chapter = "13-blocks",
   lines = {
-    "A new chapter, Find and copy: search a long log with ⌘F, then copy from it without the mouse, using Vim's keys. About 8 minutes.",
-    "In Tabs: swap two panes, and resize them.",
-    "In Panes: Rex can now ask before it closes a busy pane.",
+    "A new chapter, Beyond the terminal: open Rex's file browser and viewer, then change a small Lua block while it runs. About 10 minutes.",
   },
 }
 

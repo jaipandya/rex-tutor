@@ -140,4 +140,16 @@ t.describe("news about a chapter this Rex can't show", function()
       t.eq(setup(true, nil, s):model().mode, "finale")
     end)
   end)
+
+  t.it("the release's own news names a real chapter and fits, with and without blocks", function()
+    local chapters = require("chapters.index").load()
+    for _, blocks in ipairs({ true, false }) do
+      local s = finished(); s.chapter = "tier4-boss"
+      local d = setup(blocks, nil, s, chapters)
+      t.eq(d:model().mode, "news"); t.ok(d:model().chapter_name, "a chapter that exists")
+      for _, w in ipairs({ 36, 48 }) do
+        for line in (text(d, w) .. "\n"):gmatch("(.-)\n") do t.ok(render.width(line) <= w, line) end
+      end
+    end
+  end)
 end)

@@ -35,6 +35,10 @@ rules keep it good to learn from:
 - **Name shortcuts by their default keys.** The tutor swaps in the learner's own keys where
   they've rebound one (`lib/keys.lua`). A shortcut new to the course goes in its table, with the
   action it runs, or on its list of keys left as written; a test checks every one.
+- **Say what a chapter needs.** If it uses something only newer Rex servers offer, give it `requires`
+  and teach `rexio.supports` to ask the running Rex for it. Never go by the version. The tutor then
+  tells people without it, carries on, and offers the chapter later.
+- **Note it in the changelog.** `CHANGELOG.md` has a section per version, and vimninja.com shows it.
 - **Keep it narrow.** Screens are drawn for the floating tutor, 48 columns by default and anywhere
   from 36 to 72 (`lib/render.lua`); check yours at 36.
 

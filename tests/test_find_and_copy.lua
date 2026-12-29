@@ -222,6 +222,9 @@ t.describe("the learner's own keys in the new steps", function()
 end)
 
 t.describe("What's new", function()
+  -- News of its own, so a release doesn't change what these check.
+  local latest = news.LATEST
+  news.LATEST = { version = "1.3.0", title = "New in Rex Tutor", chapter = "03b-copy", lines = { "A new chapter, Find and copy." } }
   local function old(chapter, step, phase, done)
     local s = at(chapter, step, phase); s.seen = store_mod.UNKNOWN_VERSION; s.agent = "none"
     s.done_chapters = done or { "express" }; for _, id in ipairs(s.done_chapters) do s.stars[id] = 1 end
@@ -309,4 +312,5 @@ t.describe("What's new", function()
     local fresh = store_mod.load(dir .. "/none.json"); t.eq(fresh.seen, VERSION)
     rex.exec({ "rm", "-r", dir })
   end)
+  news.LATEST = latest
 end)
