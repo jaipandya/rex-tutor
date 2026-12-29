@@ -31,3 +31,35 @@ t.describe("palette actions", function()
     os.remove(dir .. "/running")
   end)
 end)
+
+-- The practice block for the chapter on blocks: declared only while the tutor's marker is there.
+t.describe("palette file: the practice block", function()
+  local dir = (rex.exec({ "mktemp", "-d" }).stdout:gsub("%s+$", ""))
+  local function touch(name, text) local f = assert(io.open(dir .. "/" .. name, "wb")); f:write(text or "1"); f:close() end
+  local function declared(old_rex)
+    local got, pkg = {}, { path = "orig" }
+    local env = setmetatable({ package = pkg, rex = { action = function() end,
+      plugin = not old_rex and function(p) got[#got + 1] = p end or nil } }, { __index = _G })
+    local fn = assert(loadstring(tpl.render({ rex = "/usr/bin/rex", bundle = "/tmp/b.lua", state = dir, extra = {} })))
+    setfenv(fn, env); fn()
+    return got, pkg.path
+  end
+  rex.exec({ "mkdir", "-p", dir .. "/blocks" })
+
+  t.it("isn't declared without the marker, and the module path stays as it was", function()
+    touch("blocks/rex_tutor_today.lua")
+    local got, path = declared()
+    t.eq(#got, 0); t.eq(path, "orig")
+  end)
+  t.it("is declared with it, from the tutor's folder", function()
+    touch("blocks-on")
+    local got, path = declared()
+    t.eq(#got, 1); t.eq(got[1].name, "rex-tutor-today"); t.eq(got[1].module, "rex_tutor_today")
+    t.ok(path:find(dir .. "/blocks/?.lua", 1, true))
+  end)
+  t.it("does nothing on a Rex without plugins", function() t.eq(#declared(true), 0) end)
+  t.it("isn't declared when its file is gone", function()
+    os.remove(dir .. "/blocks/rex_tutor_today.lua")
+    t.eq(#declared(), 0)
+  end)
+end)

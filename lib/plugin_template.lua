@@ -31,6 +31,18 @@ local function start(extra)
   return ids
 end
 
+-- The practice block (a card called Today) for the chapter on panes that aren't terminals. Rex runs
+-- it only while that chapter is open: the tutor leaves the marker file blocks-on until then.
+local function there(name)
+  local f = io.open(STATE .. "/" .. name, "rb")
+  if f then f:close() end
+  return f ~= nil
+end
+if rex.plugin and there("blocks-on") and there("blocks/rex_tutor_today.lua") then
+  package.path = STATE .. "/blocks/?.lua;" .. package.path
+  rex.plugin{ name = "rex-tutor-today", module = "rex_tutor_today" }
+end
+
 rex.action{
   name = "rex_tutor_start", title = "Tutor: Start or Resume", category = "Tutor",
   description = "Learn Rex hands-on: a tutor floats beside your panes and guides you step by step.",

@@ -57,7 +57,19 @@ function M.run(args)
       local ok, r = pcall(rex.exec, { "defaults", "read", "com.apple.HIToolbox", "AppleCurrentKeyboardLayoutInputSourceID" })
       return ok and r and r.ok and (r.stdout:gsub("%s+$", "")) or nil
     end)(),
+    -- The practice block: a marker the palette file looks for, then a reload so Rex starts or stops it.
+    declare_blocks = function(on)
+      local marker = dir .. "/blocks-on"
+      if on then
+        local f = io.open(marker, "wb"); if f then f:write("1"); f:close() end
+      elseif not os.remove(marker) then
+        return -- it wasn't declared
+      end
+      if args.reload ~= false and args.keys then rexio.reload_later(args.rex_bin) end
+    end,
     write_file = function(name, src)
+      local sub = name:match("^(.*)/[^/]*$")
+      if sub then rex.exec({ "mkdir", "-p", dir .. "/" .. sub }) end
       local f = io.open(dir .. "/" .. name, "wb")
       if f then f:write(src); f:close() end
     end,

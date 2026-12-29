@@ -65,6 +65,13 @@ if have < min then
   rex.stop(1)
 end
 
+-- What a tutor leaves in its folder while it's open: the marker that puts Close Tutor in the
+-- palette, and the one that declares the practice block. True if either was still there.
+local function clear_markers()
+  local running, blocks = os.remove(state_dir .. "/running"), os.remove(state_dir .. "/blocks-on")
+  return (running or blocks) ~= nil
+end
+
 -- Reset: remove progress and the sessions the tutor owns (its own, an older version's coach session,
 -- and any the learner made at its request). Nothing else.
 if args.reset then
@@ -79,7 +86,7 @@ if args.reset then
   for _, id in pairs(s.owned.sessions or {}) do ids[#ids + 1] = id end
   for _, id in ipairs(ids) do pcall(rexio.close_owned, s, "session", id) end
   os.remove(path)
-  if os.remove(state_dir .. "/running") and args.reload ~= false then rexio.reload_later(REX_BIN) end
+  if clear_markers() and args.reload ~= false then rexio.reload_later(REX_BIN) end
   print("Reset. Start the tutor again to begin fresh.")
   return
 end
@@ -106,7 +113,7 @@ if args.close then
   end
   if not (id and live()) then
     -- A marker left by a tutor that didn't close cleanly: tidy it, so Close leaves the palette.
-    if os.remove(state_dir .. "/running") and args.reload ~= false then rexio.reload_later(REX_BIN) end
+    if clear_markers() and args.reload ~= false then rexio.reload_later(REX_BIN) end
     print("The tutor isn't running.")
     return
   end
@@ -120,6 +127,7 @@ if args.close then
     s.viewer = nil
     store.save(path, s)
     os.remove(state_dir .. "/command")
+    if clear_markers() and args.reload ~= false then rexio.reload_later(REX_BIN) end
   end
   print("Closed the tutor. Your progress is saved.")
   return
@@ -210,6 +218,7 @@ if args.uninstall then
       write(cfg, new)
     end
   end
+  clear_markers()
   os.remove(INSTALL_DIR .. "/plugin.lua")
   os.remove(INSTALL_PATH)
   reload()

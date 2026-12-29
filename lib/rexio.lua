@@ -30,6 +30,7 @@ local function sessions_by_id()
 end
 
 rexio.LAB_LABEL = "Tutor"
+rexio.CARD_FLAVOR = "com.rextutor.today.card"
 rexio.VIEWER_FLAVOR = "com.superlogical.viewer.file"
 rexio.ENGINE_LABEL = "Tutor (background)"
 
@@ -312,6 +313,15 @@ function rexio.close_owned(store, kind, id)
     store.owned.blocks[id] = nil
   else
     error("close_owned: unknown kind " .. tostring(kind), 0)
+  end
+end
+
+-- Close the practice block's cards in the tutor's own session (nothing else, nowhere else).
+function rexio.close_cards(store)
+  local lab = store.owned.sessions.lab
+  if not lab then return end
+  for _, b in ipairs(rexio.list_blocks(lab)) do
+    if b.flavor == rexio.CARD_FLAVOR then rex.call("block.close", { session_id = lab, block_id = b.block_id }) end
   end
 end
 

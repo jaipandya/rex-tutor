@@ -57,6 +57,7 @@ function D:start()
     self.all_done = true
     self.overlay = self:finale_model()
   end
+  self:sync_blocks()
   self:news_start()
   self:waiting_start()
   self:helper_start()
@@ -72,6 +73,19 @@ function D:can_show(ch)
   local ok, yes, reason = pcall(self.io.supports, ch.requires, { plugin_path = self.opts.plugin_path })
   if ok and yes then return true end
   return false, ok and reason or "version"
+end
+
+-- The practice block is declared only while a chapter that needs it is open. On the way out its
+-- panes close first: Rex leaves a pane whose plugin is gone on screen as "unavailable". The first
+-- call always reports, so a marker left by a tutor that crashed is cleared.
+function D:sync_blocks()
+  local ch = self.chapters[self.idx]
+  local want = ch ~= nil and ch.requires == "blocks" and not (self.gate and not self.gate.stay)
+    and not self.quit and self.store.phase ~= "done"
+  if want == self.declared then return end
+  self.declared = want
+  if not want then pcall(self.io.close_cards, self.store) end
+  if self.opts.declare_blocks then self.opts.declare_blocks(want) end
 end
 
 -- `stay`: the learner asked for this chapter from somewhere else, so Enter leaves them there.
@@ -682,6 +696,7 @@ function D:go_to(id)
   store_mod.go_to(self.store, id)
   self.idx, self.all_done, self.review, self.overlay = idx, false, nil, nil
   self:new_flow()
+  self:sync_blocks()
   if self.opts.save then self.opts.save(self.store) end
   return true
 end
@@ -699,6 +714,12 @@ end
 -- A command from outside the coach (the palette writes it to the state dir): "goto <chapter id>"
 -- or "close".
 function D:command(line)
+  local ok = self:command_inner(line)
+  self:sync_blocks()
+  return ok
+end
+
+function D:command_inner(line)
   -- "close": the palette's Close Tutor. Progress is saved; the coach then closes everything.
   if (line or ""):match("^%s*close%s*$") then self:quit_now(); return true end
   -- From the AI helper: the same as pressing h, or s twice, on a step.
@@ -778,6 +799,7 @@ function D:key(k)
   self.focused = true -- a key reached the tutor, so it has the keyboard (even if a report was missed)
   local before = self:pane_task()
   self:key_inner(k)
+  self:sync_blocks()
   self:sync_do()
   local after = self:pane_task()
   if after and after ~= before and not self.quit then self:hand_back() end

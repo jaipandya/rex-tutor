@@ -253,6 +253,29 @@ function fake.new(opts)
     else f.act_click_floating(session_id, block_id) end
   end
 
+  -- Panes that aren't terminals: rex block new FLAVOR, beside the focused pane.
+  function f.act_block(session_id, flavor)
+    local s = f.sessions[session_id]
+    local w = s.windows[1]
+    for _, x in ipairs(s.windows) do if x.window_id == s.active_window_id then w = x end end
+    local b = split(s, w.layers[1].blocks[1].block_id, "right", "block", 0.5)
+    for _, x in ipairs(w.layers[1].blocks) do if x.block_id == b then x.flavor = flavor end end
+    return b
+  end
+  local function of_flavor(session_id, flavor)
+    local out = {}
+    for _, w in ipairs(f.sessions[session_id].windows) do
+      for _, l in ipairs(w.layers) do for _, b in ipairs(l.blocks) do if b.flavor == flavor then out[#out + 1] = b.block_id end end end
+    end
+    return out
+  end
+  function f.count_flavor(session_id, flavor) return #of_flavor(session_id, flavor) end
+  function f.close_cards(store)
+    local lab = store.owned.sessions.lab
+    if not f.sessions[lab] then return end
+    for _, id in ipairs(of_flavor(lab, "com.rextutor.today.card")) do f.act_close(lab, id) end
+  end
+
   -- Learner actions (what the app or CLI would do).
   function f.act_split(session_id, anchor, dir, label)
     local s = f.sessions[session_id]
