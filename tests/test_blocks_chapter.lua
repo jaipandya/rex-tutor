@@ -119,4 +119,12 @@ t.describe("Beyond the terminal", function()
     t.eq(f.count_flavor(d.ids.lab, CARD), 1); t.eq(kept[FILE], true)
     again:go_to("13-blocks"); t.ok(not kept[FILE], "a new start gets a fresh file")
   end)
+
+  for _, step in ipairs({ "browser", "card" }) do
+    t.it(step .. ": a rex command older than the server gets an explanation", function()
+      local d, f = setup(step)
+      d:poll(); f.act_print(d.ids.lab, d.fx.S, 'Error: command "rex block new" is not implemented\n'); d:poll()
+      t.eq(id(d), step); t.ok((d:model().message or ""):find("older than your Rex server", 1, true))
+    end)
+  end
 end)

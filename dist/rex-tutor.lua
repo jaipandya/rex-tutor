@@ -368,6 +368,22 @@ function check.floating(ctx, state)
   return n
 end
 
+-- How many panes of one type (rex block types) are open in the tutor's tabs.
+function check.flavor_count(ctx, flavor)
+  local n = 0
+  for _, w in ipairs(ctx.view.windows or {}) do
+    for _, l in ipairs(w.layers or {}) do
+      for _, b in ipairs(l.blocks or {}) do if b.flavor == flavor then n = n + 1 end end
+    end
+  end
+  return n
+end
+
+-- The practice block's open cards: { title, items } each. None if they can't be read.
+function check.cards(ctx)
+  return ctx.cards and ctx.cards() or {}
+end
+
 -- Did the named fixture pane print TEXT since the step started?
 function check.output_in(ctx, name, text)
   local id = ctx.lab and ctx.lab[name]
@@ -491,9 +507,80 @@ function D:start()
     self.all_done = true
     self.overlay = self:finale_model()
   end
+  self:sync_blocks()
   self:news_start()
+  self:waiting_start()
   self:helper_start()
   self:sync_do()
+end
+
+-- Some chapters need something only newer Rex servers offer (chapter.requires). The running Rex is
+-- asked what it can do; its version never decides. Without it the tutor says so (the gate) instead
+-- of opening the chapter. Returns true, or false and why ("version" or "install").
+function D:can_show(ch)
+  if not (ch and ch.requires) then return true end
+  if not self.io.supports then return false, "version" end
+  local ok, yes, reason = pcall(self.io.supports, ch.requires, { plugin_path = self.opts.plugin_path })
+  if ok and yes then return true end
+  return false, ok and reason or "version"
+end
+
+-- The practice block is declared only while a chapter that needs it is open. On the way out its
+-- panes close first: Rex leaves a pane whose plugin is gone on screen as "unavailable". The first
+-- call always reports, so a marker left by a tutor that crashed is cleared.
+function D:sync_blocks()
+  local ch = self.chapters[self.idx]
+  local want = ch ~= nil and ch.requires == "blocks" and not (self.gate and not self.gate.stay)
+    and not self.quit and self.store.phase ~= "done"
+  if want == self.declared then return end
+  self.declared = want
+  if not want then pcall(self.io.close_cards, self.store) end
+  if self.opts.declare_blocks then self.opts.declare_blocks(want) end
+end
+
+-- `stay`: the learner asked for this chapter from somewhere else, so Enter leaves them there.
+-- Otherwise the course has arrived at it, and Enter moves on. Either way it's remembered, to offer
+-- once this Rex can show it.
+function D:show_gate(ch, reason, stay)
+  self.gate = { id = ch.id, title = ch.title, reason = reason, stay = stay }
+  self.store.waiting = self.store.waiting or {}
+  self.store.waiting[ch.id] = true
+end
+
+function D:leave_gate()
+  local g, s = self.gate, self.store
+  self.gate = nil
+  if g.stay then
+    if self.all_done then self.overlay = self:finale_model() end
+  else
+    local nxt = self.chapters[self.idx + 1]
+    if store_mod.come_back(s, g.id) then -- they were visiting: back to where they were
+    elseif nxt then store_mod.go_to(s, nxt.id)
+    else s.phase, s.quiz_i, s.fx = "done", nil, nil end
+    self.idx = self:chapter_index(s.chapter)
+    if s.phase == "done" then
+      self.all_done = true
+      self.overlay = self:finale_model()
+    else
+      self:new_flow()
+    end
+  end
+  if self.opts.save then self.opts.save(s) end
+end
+
+-- A chapter that was waiting for a newer Rex, and this Rex can show it: offer it once.
+function D:waiting_start()
+  local s = self.store
+  for i, ch in ipairs(self.chapters) do
+    if (s.waiting or {})[ch.id] and not (self.overlay and self.overlay.mode ~= "finale") and self:can_show(ch) then
+      s.waiting[ch.id] = nil
+      if s.stars[ch.id] == nil and (self.all_done or i < self.idx) then
+        self.overlay = { mode = "news", title = "Your Rex can do this now", chapter = ch.id, chapter_name = ch.title,
+          lines = { "The chapter " .. ch.title .. " needed a newer Rex. Yours has what it needs now." } }
+        return
+      end
+    end
+  end
 end
 
 -- What's new (lib/news.lua): once, for someone with progress from an older version. It comes before
@@ -507,8 +594,15 @@ function D:news_start()
   local at
   for i, ch in ipairs(self.chapters) do if ch.id == n.chapter then at = i end end
   local behind = at ~= nil and (self.all_done or at < self.idx) and s.stars[n.chapter] == nil
-  self.overlay = { mode = "news", title = n.title, lines = n.lines, chapter = behind and n.chapter or nil,
-    ahead = (at ~= nil and not self.all_done and at > self.idx) or nil,
+  -- A chapter this Rex can't show yet: no button that leads nowhere, and it's offered later instead.
+  local can = at == nil or self:can_show(self.chapters[at])
+  if behind then
+    s.waiting = s.waiting or {}
+    s.waiting[n.chapter] = (not can) or nil
+  end
+  self.overlay = { mode = "news", title = n.title, lines = n.lines, chapter = behind and can and n.chapter or nil,
+    needs_rex = not can or nil,
+    ahead = (at ~= nil and not self.all_done and at > self.idx and can) or nil,
     chapter_name = at and self.chapters[at].title or nil }
 end
 
@@ -871,12 +965,20 @@ function D:unminimize(view)
 end
 
 function D:new_flow()
+  self.gate = nil
   -- A chapter's files (scripts to run, a practice config) go into the tutor's state folder.
   local ch = self.chapters[self.idx]
   if ch and ch.files and self.opts.write_file then
-    for name, src in pairs(ch.files) do pcall(self.opts.write_file, name, src) end
+    -- {{files}} in one stands for that folder. A chapter whose files the learner edits (keep_files)
+    -- keeps them on a resume; starting it again gives fresh ones.
+    local keep = ch.keep_files and self.store.phase ~= "intro" and self.store.phase ~= nil
+    for name, src in pairs(ch.files) do
+      pcall(self.opts.write_file, name, (src:gsub("{{files}}", function() return self.opts.files_dir or "" end)), keep)
+    end
   end
   local io = self.io
+  -- Starting the blocks chapter over: cards from the last time would share the new one's label.
+  if ch and ch.requires == "blocks" and (self.store.phase or "intro") == "intro" then pcall(io.close_cards, self.store) end
   if self.store.phase == "done" then
     -- Everything is finished: keep a harmless flow for the header, but don't restart anything.
     self.flow = flow.new(self.chapters[self.idx], self.store, { lab_session = self.ids.lab, coach_session = self.ids.coach,
@@ -890,6 +992,8 @@ function D:new_flow()
     client_pid = function(cid) return io.client_pid(cid) end, now = self.now,
     items_by_id = self.items_by_id, chapter_n = self.idx, shuffle = self.opts.shuffle,
   })
+  local ok, reason = self:can_show(ch)
+  if not ok then self:show_gate(ch, reason); return end
   self:run(self.flow:start())
 end
 
@@ -916,6 +1020,11 @@ function D:ctx(ev, view)
       if label and label ~= "" and not label:match("^Window %x+$") then return label end
       return nil
     end)(),
+    cards = function()
+      if not io.cards then return {} end
+      local ok, cards = pcall(io.cards, store)
+      return ok and cards or {}
+    end,
     other_session = function() return io.other_session and io.other_session(store) or nil end,
     sessions = function() return io.list_sessions and io.list_sessions() or {} end,
     own_session = function(role, id)
@@ -1048,9 +1157,16 @@ function D:go_to(id)
   local idx
   for i, ch in ipairs(self.chapters) do if ch.id == id then idx = i end end
   if not idx then return false end
+  local ok, reason = self:can_show(self.chapters[idx])
+  if not ok then
+    if not (self.gate and not self.gate.stay) then self:show_gate(self.chapters[idx], reason, true) end
+    self.review, self.overlay = nil, nil
+    return true
+  end
   store_mod.go_to(self.store, id)
   self.idx, self.all_done, self.review, self.overlay = idx, false, nil, nil
   self:new_flow()
+  self:sync_blocks()
   if self.opts.save then self.opts.save(self.store) end
   return true
 end
@@ -1068,6 +1184,12 @@ end
 -- A command from outside the coach (the palette writes it to the state dir): "goto <chapter id>"
 -- or "close".
 function D:command(line)
+  local ok = self:command_inner(line)
+  self:sync_blocks()
+  return ok
+end
+
+function D:command_inner(line)
   -- "close": the palette's Close Tutor. Progress is saved; the coach then closes everything.
   if (line or ""):match("^%s*close%s*$") then self:quit_now(); return true end
   -- From the AI helper: the same as pressing h, or s twice, on a step.
@@ -1123,7 +1245,7 @@ end
 -- What the learner has to do in their own pane right now, if anything: a step, a show-me question
 -- or the final challenge. nil while the tutor itself wants keys (intro, questions, menus).
 function D:pane_task()
-  if self.overlay then return nil end
+  if self.overlay or self.gate then return nil end
   local m = self.review and self.review:model() or self.flow:model()
   -- Reading pages, and steps confirmed with ⏎ (⌘K away and back, the font size), want the next
   -- key in the tutor, so they keep focus there.
@@ -1147,6 +1269,7 @@ function D:key(k)
   self.focused = true -- a key reached the tutor, so it has the keyboard (even if a report was missed)
   local before = self:pane_task()
   self:key_inner(k)
+  self:sync_blocks()
   self:sync_do()
   local after = self:pane_task()
   if after and after ~= before and not self.quit then self:hand_back() end
@@ -1249,6 +1372,10 @@ function D:key_inner(k)
   if k == "q" and not typing(self) then
     self.overlay = { mode = "notice", kind = "quit", title = "Close the tutor?",
       text = "This closes the Tutor session. Your progress is saved: start again any time from ⇧⌘P, Tutor." }
+    return
+  end
+  if self.gate then
+    if k == "enter" then self:leave_gate() end
     return
   end
   self:run(self.flow:key(k))
@@ -1397,15 +1524,16 @@ local PART_WINS = {
 -- The course is done: a celebration, what the learner can do now, and what's next.
 function D:finale_model()
   local minutes, parts, seen, measured, all_timed = 0, {}, {}, 0, true
-  local timings = self.store.timings or {}
-  for _, c in ipairs(self.chapters) do
+  local timings, waiting, count = self.store.timings or {}, self.store.waiting or {}, 0
+  for _, c in ipairs(self.chapters) do if not waiting[c.id] then
+    count = count + 1
     minutes = minutes + (c.minutes or 0)
     if timings[c.id] then measured = measured + timings[c.id] else all_timed = false end
     local tier = c.tier or 1
     if PART_WINS[tier] and not seen[tier] then seen[tier] = true; parts[#parts + 1] = PART_WINS[tier] end
-  end
+  end end
   -- Every chapter timed? Then say how long it really took, not the estimate.
-  return { mode = "finale", chapters = #self.chapters, minutes = all_timed and math.floor(measured / 60 + 0.5) or minutes,
+  return { mode = "finale", chapters = count, minutes = all_timed and math.floor(measured / 60 + 0.5) or minutes,
     measured = all_timed or nil, wins = parts }
 end
 
@@ -1489,6 +1617,8 @@ end
 -- collect only what was printed since, into ctx.output.
 function D:poll()
   local f = self.flow
+  local cur = f and f.phase == "steps" and not self.overlay and not self.gate and f.engine:current()
+  if cur and cur.polls then return self:poll_cards(cur) end
   local st = f and f.phase == "steps" and not self.overlay and f.engine:current()
   if not (st and st.reads and self.io.read_since) then self.read_step, self.read_out, self.read_by = nil, nil, nil; return end
   local ok, view = pcall(self.io.view, self.ids.lab)
@@ -1525,6 +1655,18 @@ function D:poll()
   self:run(f:event(self:ctx(nil, view), self.ids.lab, nil))
 end
 
+-- Steps that watch the practice block (step.polls): what a card shows makes no event the tutor
+-- gets, so ask about once a second. With no card open, the step says how to open one (step.missing).
+function D:poll_cards(st)
+  local f = self.flow
+  local ok, view = pcall(self.io.view, self.ids.lab)
+  if not ok then return end
+  local ctx = self:ctx(nil, view)
+  if #check.cards(ctx) == 0 then f.message = st.missing
+  elseif f.message == st.missing then f.message = nil end
+  self:run(f:event(ctx, self.ids.lab, nil))
+end
+
 -- Is the learner in the pane this step happens in? Clicking a pane (in any tab) is reported to
 -- the server; clicking the tutor to read it doesn't count as leaving.
 function D:here(step)
@@ -1538,8 +1680,13 @@ function D:here(step)
   return focused == id
 end
 
+function D:gate_model()
+  local g = self.gate
+  return g and { mode = "gate", title = g.title, reason = g.reason, stay = g.stay } or nil
+end
+
 function D:model()
-  local m = self.overlay or (self.review and self.review:model()) or self.flow:model()
+  local m = self.overlay or (self.review and self.review:model()) or self:gate_model() or self.flow:model()
   local ch = self.chapters[self.idx]
   m.chapter_title, m.chapter_n = ch.title, self.idx - 1
   if m.mode == "finale" then m.chapter_title = "Rex tutorial" end
@@ -3133,6 +3280,18 @@ local function start(extra)
   return ids
 end
 
+-- The practice block (a card called Today) for the chapter on panes that aren't terminals. Rex runs
+-- it only while that chapter is open: the tutor leaves the marker file blocks-on until then.
+local function there(name)
+  local f = io.open(STATE .. "/" .. name, "rb")
+  if f then f:close() end
+  return f ~= nil
+end
+if rex.plugin and there("blocks-on") and there("blocks/rex_tutor_today.lua") then
+  package.path = STATE .. "/blocks/?.lua;" .. package.path
+  rex.plugin{ name = "rex-tutor-today", module = "rex_tutor_today" }
+end
+
 rex.action{
   name = "rex_tutor_start", title = "Tutor: Start or Resume", category = "Tutor",
   description = "Learn Rex hands-on: a tutor floats beside your panes and guides you step by step.",
@@ -4007,11 +4166,37 @@ function screens.news(m, w)
     out[#out + 1] = "  " .. cap("⏎") .. C.dust .. "  not now, carry on" .. C.reset
     return out, {}
   end
+  if m.needs_rex then
+    add(out, wrap(C.dust .. (m.chapter_name or "The new chapter") .. " needs a newer Rex. When you update Rex, I'll offer it to you." .. C.reset, w - 2, "  "))
+    out[#out + 1] = ""
+  end
   if m.ahead then
     add(out, wrap(C.dust .. (m.chapter_name or "The new chapter") .. " is coming up in your course." .. C.reset, w - 2, "  "))
     out[#out + 1] = ""
   end
   out[#out + 1] = button("⏎", "Carry on")
+  return out, {}
+end
+
+-- A chapter this Rex can't show yet.
+local GATE = {
+  version = { "This chapter is about panes that aren't terminals: a file browser, a viewer, and blocks you write yourself.",
+    "Your Rex doesn't have these yet. Update Rex to get them (Rex Server 1.1 or newer).",
+    "Not offered 1.1 yet? It's on the preview channel: Settings, Server, Server Version.",
+    "After you update, I'll offer you this chapter." },
+  install = { "This chapter is about panes that aren't terminals: a file browser, a viewer, and blocks you write yourself.",
+    "It needs the tutor's entries in ⇧⌘P, and they aren't installed, or they're from an older version.",
+    "Install the tutor again, and I'll offer you this chapter." },
+}
+function screens.gate(m, w)
+  local out = { "" }
+  add(out, wrap(C.amber .. C.bold .. (m.title or "") .. C.reset, w - 2, "  "))
+  for _, l in ipairs(GATE[m.reason] or GATE.version) do
+    out[#out + 1] = ""
+    add(out, wrap(render.keycaps(l), w - 2, "  "))
+  end
+  out[#out + 1] = ""
+  out[#out + 1] = button("⏎", m.stay and "Back" or "Carry on")
   return out, {}
 end
 
@@ -4126,6 +4311,8 @@ local function sessions_by_id()
 end
 
 rexio.LAB_LABEL = "Tutor"
+rexio.CARD_FLAVOR = "com.rextutor.today.card"
+rexio.VIEWER_FLAVOR = "com.superlogical.viewer.file"
 rexio.ENGINE_LABEL = "Tutor (background)"
 
 -- Blocks in a session, including detached ones (the engine runs detached).
@@ -4187,6 +4374,23 @@ function rexio.reload_later(rex_bin)
   return pcall(rex.exec.start, { "sh", "-c", "sleep 2; " .. q(rex_bin or "rex") .. " config reload >/dev/null 2>&1" }, { detach = true })
 end
 
+-- Can this Rex do what a chapter needs? "blocks": the server makes panes that aren't terminals, and
+-- the installed palette file knows how to declare the practice block. Returns true, or false and
+-- why: "version" (Rex can't) or "install" (the palette file is missing or from an older tutor).
+function rexio.supports(feature, opts)
+  if feature ~= "blocks" then return false, "version" end
+  local found = false
+  for _, c in ipairs((rex.call("block_creator.list") or {}).creators or {}) do
+    for _, fl in ipairs(c.flavors or {}) do if fl.flavor == rexio.VIEWER_FLAVOR then found = true end end
+  end
+  if not found then return false, "version" end
+  local f = opts and opts.plugin_path and io.open(opts.plugin_path, "rb")
+  local src = f and f:read("*a") or ""
+  if f then f:close() end
+  if not src:find("rex_tutor_today", 1, true) then return false, "install" end
+  return true
+end
+
 -- Every session's id and label: names only, never anything inside a session. Lets a step pick a
 -- name nobody uses, and find the session the learner made with it.
 function rexio.list_sessions()
@@ -4240,8 +4444,10 @@ function rexio.client_pid(client_id)
   return pid_cache[client_id]
 end
 
+-- spec.folder: start the pane in this folder of the tutor's own files (rexio.files_root, set by coach.lua).
 local function block_layout(spec)
-  local options = spec.command and { command = spec.command } or nil
+  local cwd = spec.folder and rexio.files_root and (rexio.files_root .. "/" .. spec.folder) or nil
+  local options = (spec.command or cwd) and { command = spec.command, cwd = cwd } or nil
   return rex.layout.block{ flavor = SHELL, label = spec.label, options = options }
 end
 
@@ -4391,6 +4597,30 @@ function rexio.close_owned(store, kind, id)
   else
     error("close_owned: unknown kind " .. tostring(kind), 0)
   end
+end
+
+-- Close the practice block's cards in the tutor's own session (nothing else, nowhere else).
+function rexio.close_cards(store)
+  local lab = store.owned.sessions.lab
+  if not lab then return end
+  for _, b in ipairs(rexio.list_blocks(lab)) do
+    if b.flavor == rexio.CARD_FLAVOR then rex.call("block.close", { session_id = lab, block_id = b.block_id }) end
+  end
+end
+
+-- What each open card shows, asked of the card itself (its `show` method). One that doesn't answer
+-- is left out.
+function rexio.cards(store)
+  local lab, out = store.owned.sessions.lab, {}
+  if not lab then return out end
+  for _, b in ipairs(rexio.list_blocks(lab)) do
+    if b.flavor == rexio.CARD_FLAVOR then
+      local r = rex.call("block.method", { session_id = lab, block_id = b.block_id, method = "show", args = {} })
+      r = r and (r.result or r)
+      if type(r) == "table" and r.title then out[#out + 1] = { title = r.title, items = r.items or {} } end
+    end
+  end
+  return out
 end
 
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -6037,6 +6267,193 @@ return {
 
 end
 
+package.preload["chapters.13-blocks"] = function(...)
+-- Chapter 13 · Beyond the terminal: panes that aren't terminals. Rex's file browser and viewer, then
+-- a card the tutor wrote: open it, change its Lua while it's open, and add to it from the shell.
+-- Needs a Rex that offers these (requires); without it the tutor says so and carries on.
+local check = require("lib.check")
+
+local CARD = "com.rextutor.today.card"
+local BROWSER = "com.superlogical.fs.browser"
+local VIEWER = "com.superlogical.viewer.file"
+local OPEN_CARD = "rex block new --label today " .. CARD
+
+local TODAY = [[
+-- Today: a small card for a Rex pane. Change it, run rex config reload, and watch it update.
+local TITLE = "Today"
+
+local bold = rex.tui.style{ bold = true, fg = "yellow" }
+local dim = rex.tui.style{ dim = true }
+
+return rex.block_type{
+  name = "com.rextutor.today.card",
+  title = "Tutor card",
+  description = "A short list for today, from Rex Tutor.",
+
+  -- self.state is saved with the pane, so the list survives a reload.
+  create = function(self)
+    self.state.items = self.state.items or { "Try a block" }
+  end,
+
+  draw = function(self, frame)
+    frame:print(3, 2, bold(TITLE))
+    for i, item in ipairs(self.state.items) do
+      frame:print(3, i + 3, rex.text.truncate("• " .. item, frame.width - 4))
+    end
+    frame:print(3, frame.height, dim("q  close"))
+  end,
+
+  keys = {
+    q = function(self) self:close() end,
+  },
+
+  -- What others can ask the card to do: rex block call -b today add '{"text":"..."}'
+  methods = {
+    add = {
+      description = "Add an item to the list.",
+      args = { text = "string" },
+      run = function(self, args)
+        table.insert(self.state.items, args.text)
+        self:redraw()
+      end,
+    },
+    show = {
+      description = "The card's title and items.",
+      run = function(self) return { title = TITLE, items = self.state.items } end,
+    },
+  },
+}
+]]
+
+local snap = {}
+local function most(ctx)
+  local n
+  for _, c in ipairs(check.cards(ctx)) do n = math.max(n or 0, #(c.items or {})) end
+  return n
+end
+
+-- One more pane of this kind than when the step began.
+local function one_more(step, flavor)
+  step.on_arm = function(ctx) snap.n = check.flavor_count(ctx, flavor) end
+  step.pass = function(ctx)
+    local n = check.flavor_count(ctx, flavor)
+    if n < snap.n then snap.n = n end -- closed one: count from here
+    return n > snap.n
+  end
+  return step
+end
+
+-- The server has blocks, but the rex command on the learner's PATH is from before them.
+local OLD_CLI = { text = "is not implemented", say = "The rex command in this shell is older than your Rex server. Run which rex to find it and update it, or skip this step." }
+
+local browser = one_more({ id = "browser", kind = "block", title = "Open the file browser", reads = true, reacts = { OLD_CLI },
+  cli = "rex block new " .. BROWSER .. " @here.json",
+  done_title = "Opened the file browser",
+  why = "rex block new opens a pane of any type, beside the one you're in.",
+  learn = "Some types take options. here.json holds the browser's: which folder to show. It's a pane like any other, so you can split, zoom, float and move it.",
+  habit = "Keep a browser beside a shell in projects where you look things up a lot.",
+  hint = "Run it in the Blocks tab. Its shell starts in the folder that has here.json." }, BROWSER)
+
+local NO_CARD = "The Today card isn't open. Open it again: " .. OPEN_CARD
+
+local edit = { id = "edit", kind = "block", title = "Change the card while it's open", polls = true, missing = NO_CARD,
+  cli = "perl -pi -e 's/\"Today\"/\"My day\"/' rex_tutor_today.lua && rex config reload",
+  setup = "This puts a new title in the card's file, then asks Rex to read it again. Or change TITLE in your own editor, then run rex config reload.",
+  done_title = "Changed a running block",
+  why = "rex config reload restarts a block whose file changed, and keeps its pane.",
+  learn = "The title changed and the list stayed: the card keeps its list in self.state, which Rex saves.",
+  habit = "Keep the block open beside your editor while you work on it.",
+  hint = "Run it in the Blocks tab's shell. If the reload prints a warning, it names the line to fix, and the card keeps running.",
+  pass = function(ctx)
+    local c = check.cards(ctx)[1]
+    if not c then return false end
+    if snap.title == nil then snap.title = c.title end
+    return c.title ~= snap.title
+  end }
+edit.on_arm = function(ctx)
+  local c = check.cards(ctx)[1]
+  snap.title = c and c.title or nil
+end
+
+return {
+  id = "13-blocks", tier = 4, title = "Beyond the terminal", minutes = 10, requires = "blocks",
+  intro = {
+    "A pane doesn't have to be a terminal. Rex calls what's in a pane a block, and there are other types.",
+    "You'll open Rex's file browser and viewer, then change a small block I wrote for you, while it runs.",
+  },
+  keep_files = true,
+  -- {{files}} is the tutor's own folder (lib/driver.lua fills it in).
+  files = { ["blocks/rex_tutor_today.lua"] = TODAY, ["blocks/here.json"] = '{"working_dir":"{{files}}/blocks"}\n' },
+  fixture = { { name = "S", kind = "window", window_label = "Blocks", label = "shell", folder = "blocks" } },
+  steps = {
+    { id = "types", kind = "type", title = "See what a pane can be", cli = "rex block types", reads = true,
+      setup = "I've opened a tab called Blocks. Click it and work there.",
+      done_title = "Listed the block types",
+      why = "Every pane holds a block, and each block has a type.",
+      learn = "Shell is the one you've been using. File browser and Viewer are blocks too.",
+      hint = "It's block types, after rex.",
+      pass = function(ctx) return check.output_has(ctx, VIEWER) end },
+    browser,
+    one_more({ id = "viewer", kind = "block", title = "Open a file from the browser", app = "Click the file browser, then ⏎ on the file",
+      done_title = "Opened a file in the viewer",
+      why = "The browser opens a file in a viewer pane beside it.",
+      learn = "That file is the Lua behind the block you'll open next. The viewer only shows files, it never changes them.",
+      hint = "The file is called rex_tutor_today.lua. Arrow keys move, ⏎ opens." }, VIEWER),
+    one_more({ id = "card", kind = "block", title = "Open a block written in Lua", cli = OPEN_CARD, reads = true,
+      done_title = "Opened the Today card",
+      why = "The card is the file you just looked at, running in a pane.",
+      learn = "I told Rex about it for this chapter only. When you leave the chapter, I close the card and take it out again.",
+      hint = "Run it in the shell pane, not in the browser or the viewer.",
+      reacts = { { text = "unknown block flavor", say = "Rex is still loading the card. Give it a few seconds, then run the command again." }, OLD_CLI } }, CARD),
+    edit,
+    { id = "add", kind = "block", title = "Add to the card from the shell", polls = true, missing = NO_CARD,
+      cli = "rex block call -b today add '{\"text\":\"Ship it\"}'",
+      done_title = "Added an item from the shell",
+      why = "A block can offer methods, and rex block call runs one.",
+      learn = "Anything that can run a command can do this, so an agent can keep a card up to date for you while it works.",
+      hint = "today is the label the card got when you opened it. If Rex finds two, close one with q.",
+      on_arm = function(ctx) snap.items = most(ctx) end,
+      pass = function(ctx)
+        local n = most(ctx)
+        if not n then return false end
+        if not snap.items or n < snap.items then snap.items = n end
+        return n > snap.items
+      end },
+    { id = "built", kind = "read", read = true, title = "What people build",
+      body = {
+        "A canvas with a live diagram and open pull requests. A kanban board kept in a Markdown file. A todo list. All of them are blocks in a pane.",
+        "github.com/beejmaxx/awesome-rex lists many. A block runs as a program on your computer, so read one before you install it.",
+        "To keep your own, put its Lua file beside init.lua and add a rex.plugin line that names it.",
+      } },
+  },
+  quiz = {
+    { id = "blocks.types", taught = "types", chapter = "13-blocks", format = "choice",
+      prompt = "How do you see which types of pane your Rex can open?",
+      choices = { "rex block types", "rex api list", "rex ls", "rex actions" }, correct = 1,
+      why = "rex block types lists every type this server offers, with a line about each." },
+    { id = "blocks.new", taught = "browser", chapter = "13-blocks", format = "fix",
+      prompt = "rex split gives you another shell. What opens a file browser instead?",
+      choices = { "rex block new com.superlogical.fs.browser", "rex run browser", "rex open .", "rex split --browser" }, correct = 1,
+      why = "rex block new takes the type of pane you want." },
+    { id = "blocks.reload", taught = "edit", chapter = "13-blocks", format = "predict",
+      prompt = "You change a block's Lua file and run rex config reload. What happens to its open pane?",
+      choices = { "It stays and shows the change", "It closes", "Nothing, until you reopen it", "It turns into a shell" }, correct = 1,
+      why = "The reload restarts the block and keeps its pane, with whatever it saved." },
+    { id = "blocks.call", taught = "add", chapter = "13-blocks", format = "choice",
+      prompt = "An agent finishes a task and should add it to your card. What can it run?",
+      choices = { "rex block call -b today add", "rex send today", "rex capture -b today", "rex block new today" }, correct = 1,
+      why = "rex block call runs a method the block offers, here add." },
+  },
+  practice = { title = "a block of your own", lines = {
+    "Copy rex_tutor_today.lua and make it show something you check often.",
+    "Give it a method, and call it from a script or an agent.",
+    "rex config check shows whether Rex can read your file.",
+  } },
+  reflect = { mastered = { "rex block types and new", "the file browser and viewer", "changing a block while it runs", "rex block call" } },
+}
+
+end
+
 package.preload["chapters.express"] = function(...)
 -- The introduction (id "express"): ten minutes, one step per essential, a quick quiz, a 30-second boss,
 -- then the next chapter follows: one tutorial, no choices along the way.
@@ -6214,7 +6631,7 @@ local index = {}
 index.IDS = { "express", "01-panes", "02-tabs", "03-palette", "03b-copy", "tier1-boss",
   "04-sessions", "05-running", "06-floating", "tier2-boss",
   "07-server", "08-everywhere", "09-agents", "tier3-boss",
-  "10-script", "11-actions", "12-events", "tier4-boss" }
+  "10-script", "11-actions", "12-events", "13-blocks", "tier4-boss" }
 
 function index.load()
   local out = {}
@@ -6423,6 +6840,7 @@ function M.run(args)
   local path = args.state and (args.state .. "/progress.json") or store.default_path()
   local dir = path:match("^(.*)/[^/]*$")
   local s, notice = store.load(path)
+  rexio.files_root = dir
 
   -- The floating coach (a viewer pane in the lab) shows this screen file and sends keys to the
   -- same key file this pane reads. The coach itself stays here, in its own session, so closing a
@@ -6461,7 +6879,21 @@ function M.run(args)
       local ok, r = pcall(rex.exec, { "defaults", "read", "com.apple.HIToolbox", "AppleCurrentKeyboardLayoutInputSourceID" })
       return ok and r and r.ok and (r.stdout:gsub("%s+$", "")) or nil
     end)(),
-    write_file = function(name, src)
+    -- The practice block: a marker the palette file looks for, then a reload so Rex starts or stops it.
+    declare_blocks = function(on)
+      local marker = dir .. "/blocks-on"
+      if on then
+        local f = io.open(marker, "wb"); if f then f:write("1"); f:close() end
+      elseif not os.remove(marker) then
+        return -- it wasn't declared
+      end
+      if args.reload ~= false and args.keys then rexio.reload_later(args.rex_bin) end
+    end,
+    write_file = function(name, src, keep)
+      local old = keep and io.open(dir .. "/" .. name, "rb")
+      if old then old:close(); return end
+      local sub = name:match("^(.*)/[^/]*$")
+      if sub then rex.exec({ "mkdir", "-p", dir .. "/" .. sub }) end
       local f = io.open(dir .. "/" .. name, "wb")
       if f then f:write(src); f:close() end
     end,
@@ -6477,6 +6909,7 @@ function M.run(args)
     now = os.time,
     labels = args.coach_label and { coach = args.coach_label, lab = args.lab_label } or nil,
     coach_block = rex.block_id,
+    plugin_path = args.plugin,
     shuffle = true,
     -- AI agents on this Mac, for Ask the AI (looked up once; never in tests).
     agents = args.keys and args.helper ~= false and require("lib.agents").detect() or nil,
@@ -6711,6 +7144,13 @@ if have < min then
   rex.stop(1)
 end
 
+-- What a tutor leaves in its folder while it's open: the marker that puts Close Tutor in the
+-- palette, and the one that declares the practice block. True if either was still there.
+local function clear_markers()
+  local running, blocks = os.remove(state_dir .. "/running"), os.remove(state_dir .. "/blocks-on")
+  return (running or blocks) ~= nil
+end
+
 -- Reset: remove progress and the sessions the tutor owns (its own, an older version's coach session,
 -- and any the learner made at its request). Nothing else.
 if args.reset then
@@ -6725,7 +7165,7 @@ if args.reset then
   for _, id in pairs(s.owned.sessions or {}) do ids[#ids + 1] = id end
   for _, id in ipairs(ids) do pcall(rexio.close_owned, s, "session", id) end
   os.remove(path)
-  if os.remove(state_dir .. "/running") and args.reload ~= false then rexio.reload_later(REX_BIN) end
+  if clear_markers() and args.reload ~= false then rexio.reload_later(REX_BIN) end
   print("Reset. Start the tutor again to begin fresh.")
   return
 end
@@ -6752,7 +7192,7 @@ if args.close then
   end
   if not (id and live()) then
     -- A marker left by a tutor that didn't close cleanly: tidy it, so Close leaves the palette.
-    if os.remove(state_dir .. "/running") and args.reload ~= false then rexio.reload_later(REX_BIN) end
+    if clear_markers() and args.reload ~= false then rexio.reload_later(REX_BIN) end
     print("The tutor isn't running.")
     return
   end
@@ -6766,6 +7206,7 @@ if args.close then
     s.viewer = nil
     store.save(path, s)
     os.remove(state_dir .. "/command")
+    if clear_markers() and args.reload ~= false then rexio.reload_later(REX_BIN) end
   end
   print("Closed the tutor. Your progress is saved.")
   return
@@ -6856,6 +7297,7 @@ if args.uninstall then
       write(cfg, new)
     end
   end
+  clear_markers()
   os.remove(INSTALL_DIR .. "/plugin.lua")
   os.remove(INSTALL_PATH)
   reload()
@@ -6927,7 +7369,7 @@ if coach_alive() then
 end
 
 local argv = { REX_BIN, "do", entry, "mode=coach", "keys=" .. state_dir .. "/keys", "state=" .. state_dir,
-  "rex_bin=" .. REX_BIN, "--all" }
+  "rex_bin=" .. REX_BIN, "plugin=" .. INSTALL_DIR .. "/plugin.lua", "--all" }
 if args.chapters then argv[#argv + 1] = "chapters=" .. args.chapters end
 if args.lab_label then argv[#argv + 1] = "lab_label=" .. args.lab_label end
 if args.reload == false then argv[#argv + 1] = "reload=false" end -- tests: never reload the real config

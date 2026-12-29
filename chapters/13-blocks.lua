@@ -73,7 +73,10 @@ local function one_more(step, flavor)
   return step
 end
 
-local browser = one_more({ id = "browser", kind = "block", title = "Open the file browser",
+-- The server has blocks, but the rex command on the learner's PATH is from before them.
+local OLD_CLI = { text = "is not implemented", say = "The rex command in this shell is older than your Rex server. Run which rex to find it and update it, or skip this step." }
+
+local browser = one_more({ id = "browser", kind = "block", title = "Open the file browser", reads = true, reacts = { OLD_CLI },
   cli = "rex block new " .. BROWSER .. " @here.json",
   done_title = "Opened the file browser",
   why = "rex block new opens a pane of any type, beside the one you're in.",
@@ -131,7 +134,7 @@ return {
       why = "The card is the file you just looked at, running in a pane.",
       learn = "I told Rex about it for this chapter only. When you leave the chapter, I close the card and take it out again.",
       hint = "Run it in the shell pane, not in the browser or the viewer.",
-      reacts = { { text = "unknown block flavor", say = "Rex is still loading the card. Give it a few seconds, then run the command again." } } }, CARD),
+      reacts = { { text = "unknown block flavor", say = "Rex is still loading the card. Give it a few seconds, then run the command again." }, OLD_CLI } }, CARD),
     edit,
     { id = "add", kind = "block", title = "Add to the card from the shell", polls = true, missing = NO_CARD,
       cli = "rex block call -b today add '{\"text\":\"Ship it\"}'",
