@@ -101,4 +101,22 @@ t.describe("Beyond the terminal", function()
     f.act_card(d.ids.lab); f.cards = function() error("plugin crashed") end
     d:poll(); t.eq(id(d), "edit")
   end)
+
+  t.it("starting the chapter again closes the old cards, so the label today stays unique", function()
+    local d, f = setup("add")
+    f.act_card(d.ids.lab)
+    d:go_to("13-blocks")
+    t.eq(f.count_flavor(d.ids.lab, CARD), 0)
+  end)
+
+  t.it("resuming keeps the open card, and the learner's own edits to its file", function()
+    local d, f, _, s = setup("add")
+    f.act_card(d.ids.lab)
+    local kept = {}
+    local again = driver.new({ io = f, store = s, chapters = { ch }, now = function() return 0 end,
+      write_file = function(n, _, keep) kept[n] = keep end })
+    again:start()
+    t.eq(f.count_flavor(d.ids.lab, CARD), 1); t.eq(kept[FILE], true)
+    again:go_to("13-blocks"); t.ok(not kept[FILE], "a new start gets a fresh file")
+  end)
 end)

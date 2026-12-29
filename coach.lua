@@ -68,7 +68,9 @@ function M.run(args)
       end
       if args.reload ~= false and args.keys then rexio.reload_later(args.rex_bin) end
     end,
-    write_file = function(name, src)
+    write_file = function(name, src, keep)
+      local old = keep and io.open(dir .. "/" .. name, "rb")
+      if old then old:close(); return end
       local sub = name:match("^(.*)/[^/]*$")
       if sub then rex.exec({ "mkdir", "-p", dir .. "/" .. sub }) end
       local f = io.open(dir .. "/" .. name, "wb")

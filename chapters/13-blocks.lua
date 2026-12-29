@@ -108,6 +108,7 @@ return {
     "A pane doesn't have to be a terminal. Rex calls what's in a pane a block, and there are other types.",
     "You'll open Rex's file browser and viewer, then change a small block I wrote for you, while it runs.",
   },
+  keep_files = true,
   -- {{files}} is the tutor's own folder (lib/driver.lua fills it in).
   files = { ["blocks/rex_tutor_today.lua"] = TODAY, ["blocks/here.json"] = '{"working_dir":"{{files}}/blocks"}\n' },
   fixture = { { name = "S", kind = "window", window_label = "Blocks", label = "shell", folder = "blocks" } },

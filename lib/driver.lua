@@ -104,14 +104,15 @@ function D:leave_gate()
     if self.all_done then self.overlay = self:finale_model() end
   else
     local nxt = self.chapters[self.idx + 1]
-    if nxt then
-      store_mod.go_to(s, nxt.id)
-      self.idx = self.idx + 1
-      self:new_flow()
-    else
-      s.phase, s.quiz_i, s.fx = "done", nil, nil
+    if store_mod.come_back(s, g.id) then -- they were visiting: back to where they were
+    elseif nxt then store_mod.go_to(s, nxt.id)
+    else s.phase, s.quiz_i, s.fx = "done", nil, nil end
+    self.idx = self:chapter_index(s.chapter)
+    if s.phase == "done" then
       self.all_done = true
       self.overlay = self:finale_model()
+    else
+      self:new_flow()
     end
   end
   if self.opts.save then self.opts.save(s) end
@@ -518,12 +519,16 @@ function D:new_flow()
   -- A chapter's files (scripts to run, a practice config) go into the tutor's state folder.
   local ch = self.chapters[self.idx]
   if ch and ch.files and self.opts.write_file then
-    -- {{files}} in one stands for that folder.
+    -- {{files}} in one stands for that folder. A chapter whose files the learner edits (keep_files)
+    -- keeps them on a resume; starting it again gives fresh ones.
+    local keep = ch.keep_files and self.store.phase ~= "intro" and self.store.phase ~= nil
     for name, src in pairs(ch.files) do
-      pcall(self.opts.write_file, name, (src:gsub("{{files}}", function() return self.opts.files_dir or "" end)))
+      pcall(self.opts.write_file, name, (src:gsub("{{files}}", function() return self.opts.files_dir or "" end)), keep)
     end
   end
   local io = self.io
+  -- Starting the blocks chapter over: cards from the last time would share the new one's label.
+  if ch and ch.requires == "blocks" and (self.store.phase or "intro") == "intro" then pcall(io.close_cards, self.store) end
   if self.store.phase == "done" then
     -- Everything is finished: keep a harmless flow for the header, but don't restart anything.
     self.flow = flow.new(self.chapters[self.idx], self.store, { lab_session = self.ids.lab, coach_session = self.ids.coach,
