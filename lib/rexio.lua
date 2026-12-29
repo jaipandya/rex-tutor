@@ -163,8 +163,10 @@ function rexio.client_pid(client_id)
   return pid_cache[client_id]
 end
 
+-- spec.folder: start the pane in this folder of the tutor's own files (rexio.files_root, set by coach.lua).
 local function block_layout(spec)
-  local options = spec.command and { command = spec.command } or nil
+  local cwd = spec.folder and rexio.files_root and (rexio.files_root .. "/" .. spec.folder) or nil
+  local options = (spec.command or cwd) and { command = spec.command, cwd = cwd } or nil
   return rex.layout.block{ flavor = SHELL, label = spec.label, options = options }
 end
 
@@ -323,6 +325,21 @@ function rexio.close_cards(store)
   for _, b in ipairs(rexio.list_blocks(lab)) do
     if b.flavor == rexio.CARD_FLAVOR then rex.call("block.close", { session_id = lab, block_id = b.block_id }) end
   end
+end
+
+-- What each open card shows, asked of the card itself (its `show` method). One that doesn't answer
+-- is left out.
+function rexio.cards(store)
+  local lab, out = store.owned.sessions.lab, {}
+  if not lab then return out end
+  for _, b in ipairs(rexio.list_blocks(lab)) do
+    if b.flavor == rexio.CARD_FLAVOR then
+      local r = rex.call("block.method", { session_id = lab, block_id = b.block_id, method = "show", args = {} })
+      r = r and (r.result or r)
+      if type(r) == "table" and r.title then out[#out + 1] = { title = r.title, items = r.items or {} } end
+    end
+  end
+  return out
 end
 
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"

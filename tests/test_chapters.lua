@@ -72,6 +72,7 @@ t.describe("chapters: golden path (no step can tick early; every step can be don
       local closed = {}
       local function ctx(extra)
         local c = { view = f.view(ids.lab), lab = fx, output = "",
+          cards = function() return f.cards(s) end,
           signals = { wider = 0, narrower = 0, font_bigger = 0, font_smaller = 0 },
           sessions = function() return f.list_sessions() end,
           own_session = function(role, id) f.own_session(s, role, id) end,

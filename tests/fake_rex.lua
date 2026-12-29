@@ -269,6 +269,16 @@ function fake.new(opts)
     end
     return out
   end
+  -- The practice block's card: f.card is what it shows; rexio.cards reads it from the open panes.
+  f.card = { title = "Today", items = { "Try a block" } }
+  function f.act_card(session_id) return f.act_block(session_id, "com.rextutor.today.card") end
+  function f.cards(store)
+    local out = {}
+    for _ in ipairs(of_flavor(store.owned.sessions.lab, "com.rextutor.today.card")) do
+      out[#out + 1] = { title = f.card.title, items = f.card.items }
+    end
+    return out
+  end
   function f.count_flavor(session_id, flavor) return #of_flavor(session_id, flavor) end
   function f.close_cards(store)
     local lab = store.owned.sessions.lab

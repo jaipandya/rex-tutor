@@ -19,6 +19,7 @@ function M.run(args)
   local path = args.state and (args.state .. "/progress.json") or store.default_path()
   local dir = path:match("^(.*)/[^/]*$")
   local s, notice = store.load(path)
+  rexio.files_root = dir
 
   -- The floating coach (a viewer pane in the lab) shows this screen file and sends keys to the
   -- same key file this pane reads. The coach itself stays here, in its own session, so closing a

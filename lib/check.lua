@@ -187,6 +187,22 @@ function check.floating(ctx, state)
   return n
 end
 
+-- How many panes of one type (rex block types) are open in the tutor's tabs.
+function check.flavor_count(ctx, flavor)
+  local n = 0
+  for _, w in ipairs(ctx.view.windows or {}) do
+    for _, l in ipairs(w.layers or {}) do
+      for _, b in ipairs(l.blocks or {}) do if b.flavor == flavor then n = n + 1 end end
+    end
+  end
+  return n
+end
+
+-- The practice block's open cards: { title, items } each. None if they can't be read.
+function check.cards(ctx)
+  return ctx.cards and ctx.cards() or {}
+end
+
 -- Did the named fixture pane print TEXT since the step started?
 function check.output_in(ctx, name, text)
   local id = ctx.lab and ctx.lab[name]

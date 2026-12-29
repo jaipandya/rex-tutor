@@ -119,6 +119,14 @@ return {
     react = function(f, lab) f.act_new_window(lab, "Tab 1", "shell") end,
     stop = function() return { output = "^CError: interrupted\n" } end,
   },
+  ["13-blocks"] = {
+    types = function() return { output = "com.superlogical.viewer.file   Viewer   available\n" } end,
+    browser = function(f, lab) f.act_block(lab, "com.superlogical.fs.browser") end,
+    viewer = function(f, lab) f.act_block(lab, "com.superlogical.viewer.file") end,
+    card = function(f, lab) f.act_card(lab) end,
+    edit = function() return { cards = function() return { { title = "My day", items = { "Try a block" } } } end } end,
+    add = function() return { cards = function() return { { title = "My day", items = { "Try a block", "Ship it" } } } end } end,
+  },
   ["tier4-boss"] = {
     boss = function(f, lab, bfx)
       local b = f.act_split(lab, bfx.BOSS, "right", "x"); f.act_split(lab, bfx.BOSS, "below", "x"); f.act_split(lab, b, "below", "x")

@@ -692,6 +692,10 @@ function screens.news(m, w)
     out[#out + 1] = "  " .. cap("⏎") .. C.dust .. "  not now, carry on" .. C.reset
     return out, {}
   end
+  if m.needs_rex then
+    add(out, wrap(C.dust .. (m.chapter_name or "The new chapter") .. " needs a newer Rex. When you update Rex, I'll offer it to you." .. C.reset, w - 2, "  "))
+    out[#out + 1] = ""
+  end
   if m.ahead then
     add(out, wrap(C.dust .. (m.chapter_name or "The new chapter") .. " is coming up in your course." .. C.reset, w - 2, "  "))
     out[#out + 1] = ""

@@ -107,3 +107,37 @@ t.describe("a chapter that was waiting for newer Rex", function()
     t.ok(setup(true, nil, s):model().mode ~= "news", "they'll reach it")
   end)
 end)
+
+t.describe("news about a chapter this Rex can't show", function()
+  local news = require("lib.news")
+  local latest = news.LATEST
+  local function with(chapter_id, fn)
+    news.LATEST = { version = "99.0.0", title = "New", chapter = chapter_id, lines = { "A new chapter." } }
+    local ok, err = pcall(fn); news.LATEST = latest
+    if not ok then error(err, 0) end
+  end
+  local function finished() local s = store_mod.default(); s.phase = "done"; s.seen = "1.0.0"; return s end
+
+  t.it("isn't a button that leads nowhere: it says to update Rex, then offers it once Rex can", function()
+    with("new", function()
+      local s = finished()
+      local d = setup(false, "z", s)
+      t.eq(d:model().mode, "news"); t.eq(d:model().chapter, nil)
+      t.ok(text(d):find("update Rex", 1, true), text(d))
+      d:key("enter"); t.eq(d:model().mode, "finale")
+      s.seen = "99.0.0"
+      local e = setup(true, nil, s)
+      t.eq(e:model().mode, "news"); t.eq(e:model().chapter, "new")
+    end)
+  end)
+
+  t.it("offers it right away when Rex can, and not a second time", function()
+    with("new", function()
+      local s = finished(); s.waiting = { new = true }
+      local d = setup(true, "z", s)
+      t.eq(d:model().chapter, "new"); d:key("enter")
+      s.seen = "99.0.0"
+      t.eq(setup(true, nil, s):model().mode, "finale")
+    end)
+  end)
+end)

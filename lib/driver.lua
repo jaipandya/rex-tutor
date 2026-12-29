@@ -143,8 +143,15 @@ function D:news_start()
   local at
   for i, ch in ipairs(self.chapters) do if ch.id == n.chapter then at = i end end
   local behind = at ~= nil and (self.all_done or at < self.idx) and s.stars[n.chapter] == nil
-  self.overlay = { mode = "news", title = n.title, lines = n.lines, chapter = behind and n.chapter or nil,
-    ahead = (at ~= nil and not self.all_done and at > self.idx) or nil,
+  -- A chapter this Rex can't show yet: no button that leads nowhere, and it's offered later instead.
+  local can = at == nil or self:can_show(self.chapters[at])
+  if behind then
+    s.waiting = s.waiting or {}
+    s.waiting[n.chapter] = (not can) or nil
+  end
+  self.overlay = { mode = "news", title = n.title, lines = n.lines, chapter = behind and can and n.chapter or nil,
+    needs_rex = not can or nil,
+    ahead = (at ~= nil and not self.all_done and at > self.idx and can) or nil,
     chapter_name = at and self.chapters[at].title or nil }
 end
 
@@ -511,7 +518,10 @@ function D:new_flow()
   -- A chapter's files (scripts to run, a practice config) go into the tutor's state folder.
   local ch = self.chapters[self.idx]
   if ch and ch.files and self.opts.write_file then
-    for name, src in pairs(ch.files) do pcall(self.opts.write_file, name, src) end
+    -- {{files}} in one stands for that folder.
+    for name, src in pairs(ch.files) do
+      pcall(self.opts.write_file, name, (src:gsub("{{files}}", function() return self.opts.files_dir or "" end)))
+    end
   end
   local io = self.io
   if self.store.phase == "done" then
@@ -555,6 +565,11 @@ function D:ctx(ev, view)
       if label and label ~= "" and not label:match("^Window %x+$") then return label end
       return nil
     end)(),
+    cards = function()
+      if not io.cards then return {} end
+      local ok, cards = pcall(io.cards, store)
+      return ok and cards or {}
+    end,
     other_session = function() return io.other_session and io.other_session(store) or nil end,
     sessions = function() return io.list_sessions and io.list_sessions() or {} end,
     own_session = function(role, id)
@@ -1147,6 +1162,8 @@ end
 -- collect only what was printed since, into ctx.output.
 function D:poll()
   local f = self.flow
+  local cur = f and f.phase == "steps" and not self.overlay and not self.gate and f.engine:current()
+  if cur and cur.polls then return self:poll_cards(cur) end
   local st = f and f.phase == "steps" and not self.overlay and f.engine:current()
   if not (st and st.reads and self.io.read_since) then self.read_step, self.read_out, self.read_by = nil, nil, nil; return end
   local ok, view = pcall(self.io.view, self.ids.lab)
@@ -1181,6 +1198,18 @@ function D:poll()
     if self.read_out:find(r.text, 1, true) then f.message = r.say end
   end
   self:run(f:event(self:ctx(nil, view), self.ids.lab, nil))
+end
+
+-- Steps that watch the practice block (step.polls): what a card shows makes no event the tutor
+-- gets, so ask about once a second. With no card open, the step says how to open one (step.missing).
+function D:poll_cards(st)
+  local f = self.flow
+  local ok, view = pcall(self.io.view, self.ids.lab)
+  if not ok then return end
+  local ctx = self:ctx(nil, view)
+  if #check.cards(ctx) == 0 then f.message = st.missing
+  elseif f.message == st.missing then f.message = nil end
+  self:run(f:event(ctx, self.ids.lab, nil))
 end
 
 -- Is the learner in the pane this step happens in? Clicking a pane (in any tab) is reported to
