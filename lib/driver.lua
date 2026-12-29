@@ -118,15 +118,27 @@ function D:leave_gate()
   if self.opts.save then self.opts.save(s) end
 end
 
+-- Has the learner gone past chapter number i? During a visit, what counts is where it will take them
+-- back to.
+function D:is_behind(i)
+  if i == self.idx and not self.all_done then return false end
+  local b = self.store.back
+  while type(b) == "table" and type(b.back) == "table" do b = b.back end
+  if type(b) == "table" and type(b.chapter) == "string" then
+    return b.phase == "done" or i < self:chapter_index(b.chapter)
+  end
+  return self.all_done or i < self.idx
+end
+
 -- A chapter that was waiting for a newer Rex, and this Rex can show it: offer it once.
 function D:waiting_start()
   local s = self.store
   for i, ch in ipairs(self.chapters) do
     if (s.waiting or {})[ch.id] and not (self.overlay and self.overlay.mode ~= "finale") and self:can_show(ch) then
       s.waiting[ch.id] = nil
-      if s.stars[ch.id] == nil and (self.all_done or i < self.idx) then
-        self.overlay = { mode = "news", title = "Your Rex can do this now", chapter = ch.id, chapter_name = ch.title,
-          lines = { "The chapter " .. ch.title .. " needed a newer Rex. Yours has what it needs now." } }
+      if s.stars[ch.id] == nil and self:is_behind(i) then
+        self.overlay = { mode = "news", title = "Ready for you now", chapter = ch.id, chapter_name = ch.title,
+          lines = { "You can open the chapter " .. ch.title .. " now. It wasn't available when you got to it." } }
         return
       end
     end
@@ -143,16 +155,17 @@ function D:news_start()
   if not n or (self.overlay and self.overlay.mode ~= "finale") then return end
   local at
   for i, ch in ipairs(self.chapters) do if ch.id == n.chapter then at = i end end
-  local behind = at ~= nil and (self.all_done or at < self.idx) and s.stars[n.chapter] == nil
+  local behind = at ~= nil and self:is_behind(at) and s.stars[n.chapter] == nil
   -- A chapter this Rex can't show yet: no button that leads nowhere, and it's offered later instead.
-  local can = at == nil or self:can_show(self.chapters[at])
+  local can, reason = true, nil
+  if at then can, reason = self:can_show(self.chapters[at]) end
   if behind then
     s.waiting = s.waiting or {}
     s.waiting[n.chapter] = (not can) or nil
   end
   self.overlay = { mode = "news", title = n.title, lines = n.lines, chapter = behind and can and n.chapter or nil,
-    needs_rex = not can or nil,
-    ahead = (at ~= nil and not self.all_done and at > self.idx and can) or nil,
+    needs = not can and reason or nil,
+    ahead = (at ~= nil and not behind and not self.all_done and at > self.idx and can) or nil,
     chapter_name = at and self.chapters[at].title or nil }
 end
 
@@ -272,7 +285,7 @@ function D:ask_submit()
   local journal = {}
   for i, l in ipairs(a.journal) do journal[i] = keys.localize(l) end
   local system, prompt = ask.prompt({ chapters = self.chapters, journal = journal, qa = a.qa,
-    where = keys.localize(ask.where(self.flow:model(), self.chapters[self.idx])) .. "\n" .. ask.layout(self.ids and self.io.view(self.ids.lab)),
+    where = keys.localize(ask.where(self:gate_model() or self.flow:model(), self.chapters[self.idx])) .. "\n" .. ask.layout(self.ids and self.io.view(self.ids.lab)),
     question = ov.text })
   if keys.active() then
     prompt = "The shortcuts below are the learner's own; some differ from Rex's defaults.\n\n" .. prompt
@@ -528,7 +541,10 @@ function D:new_flow()
   end
   local io = self.io
   -- Starting the blocks chapter over: cards from the last time would share the new one's label.
-  if ch and ch.requires == "blocks" and (self.store.phase or "intro") == "intro" then pcall(io.close_cards, self.store) end
+  if ch and ch.requires == "blocks" and (self.store.phase or "intro") == "intro" then
+    pcall(io.close_cards, self.store)
+    self.declared = nil -- its file is fresh again, so Rex has to load it again
+  end
   if self.store.phase == "done" then
     -- Everything is finished: keep a harmless flow for the header, but don't restart anything.
     self.flow = flow.new(self.chapters[self.idx], self.store, { lab_session = self.ids.lab, coach_session = self.ids.coach,
@@ -617,7 +633,7 @@ function D:rebuild(key, names)
       end
       if anchor then
         out[#out + 1] = { name = f.name, kind = "split", anchor_id = anchor, dir = f.dir or "right",
-          ratio = f.ratio, label = f.label, command = f.command }
+          ratio = f.ratio, label = f.label, command = f.command, folder = f.folder }
       else
         out[#out + 1] = f
       end
@@ -744,11 +760,11 @@ function D:command_inner(line)
   if (line or ""):match("^%s*close%s*$") then self:quit_now(); return true end
   -- From the AI helper: the same as pressing h, or s twice, on a step.
   if (line or ""):match("^%s*hint%s*$") then
-    if self.flow.phase ~= "steps" then return false end
+    if self.gate or self.flow.phase ~= "steps" then return false end
     self:run(self.flow:key("h")); return true
   end
   if (line or ""):match("^%s*skip%s*$") then
-    if self.flow.phase ~= "steps" then return false end
+    if self.gate or self.flow.phase ~= "steps" then return false end
     self:run(self.flow:skip_step()); return true
   end
   local id = (line or ""):match("^%s*goto%s+(%S+)")
@@ -1074,8 +1090,9 @@ local PART_WINS = {
 -- The course is done: a celebration, what the learner can do now, and what's next.
 function D:finale_model()
   local minutes, parts, seen, measured, all_timed = 0, {}, {}, 0, true
-  local timings, waiting, count = self.store.timings or {}, self.store.waiting or {}, 0
-  for _, c in ipairs(self.chapters) do if not waiting[c.id] then
+  -- A chapter that needs a newer Rex counts once it's done: nobody finished it by being turned away.
+  local timings, stars, count = self.store.timings or {}, self.store.stars or {}, 0
+  for _, c in ipairs(self.chapters) do if not c.requires or stars[c.id] ~= nil then
     count = count + 1
     minutes = minutes + (c.minutes or 0)
     if timings[c.id] then measured = measured + timings[c.id] else all_timed = false end
@@ -1205,14 +1222,14 @@ function D:poll()
   self:run(f:event(self:ctx(nil, view), self.ids.lab, nil))
 end
 
--- Steps that watch the practice block (step.polls): what a card shows makes no event the tutor
--- gets, so ask about once a second. With no card open, the step says how to open one (step.missing).
+-- Steps that need a pane of some type open (step.polls, step.needs): what a card shows makes no event
+-- the tutor gets, so ask about once a second. With none open, the step says how to open one (step.missing).
 function D:poll_cards(st)
   local f = self.flow
   local ok, view = pcall(self.io.view, self.ids.lab)
   if not ok then return end
   local ctx = self:ctx(nil, view)
-  if #check.cards(ctx) == 0 then f.message = st.missing
+  if check.flavor_count(ctx, st.needs) == 0 then f.message = st.missing
   elseif f.message == st.missing then f.message = nil end
   self:run(f:event(ctx, self.ids.lab, nil))
 end

@@ -20,6 +20,7 @@ function context.build(model, store, info)
       index = (model.steps_done or 0) + 1, total = model.steps_total,
       hint_shown = model.hint ~= nil and model.hint ~= false }
   end
+  if model.mode == "gate" then c.gate = { title = model.title, reason = model.reason } end
   if (model.mode == "quiz" or model.mode == "feedback") and model.item then
     c.question = { prompt = model.item.prompt, n = model.n, total = model.total }
   end

@@ -692,8 +692,10 @@ function screens.news(m, w)
     out[#out + 1] = "  " .. cap("⏎") .. C.dust .. "  not now, carry on" .. C.reset
     return out, {}
   end
-  if m.needs_rex then
-    add(out, wrap(C.dust .. (m.chapter_name or "The new chapter") .. " needs a newer Rex. When you update Rex, I'll offer it to you." .. C.reset, w - 2, "  "))
+  if m.needs then
+    local how = m.needs == "install" and " needs the tutor's latest entries in ⇧⌘P. Install the tutor again, and I'll offer it to you."
+      or " needs a newer Rex. When you update Rex, I'll offer it to you."
+    add(out, wrap(C.dust .. render.keycaps((m.chapter_name or "The new chapter") .. how, C.dust) .. C.reset, w - 2, "  "))
     out[#out + 1] = ""
   end
   if m.ahead then
@@ -712,7 +714,7 @@ local GATE = {
     "After you update, I'll offer you this chapter." },
   install = { "This chapter is about panes that aren't terminals: a file browser, a viewer, and blocks you write yourself.",
     "It needs the tutor's entries in ⇧⌘P, and they aren't installed, or they're from an older version.",
-    "Install the tutor again, and I'll offer you this chapter." },
+    "Install the tutor again (its README says how, under Update), and I'll offer you this chapter. Your progress stays." },
 }
 function screens.gate(m, w)
   local out = { "" }

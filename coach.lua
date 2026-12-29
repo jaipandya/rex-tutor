@@ -188,6 +188,7 @@ function M.run(args)
   local reader = args.keys and input.reader(args.keys, { from_end = true })
   set_running(true)
   guard(function() d:start() end)
+  if args.open then guard(function() d:command("goto " .. args.open) end) end -- asked for from the palette (rex-tutor.lua)
   store.save(path, s)
 
   -- Events: dropped early unless they come from the lab or coach session, then collected into one

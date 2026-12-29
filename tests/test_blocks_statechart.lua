@@ -110,6 +110,7 @@ local EVENTS = {
   { "quit", up, function(w) w.d:command("close") end },
   { "crash", up, function(w) w.crashed = true end },
   { "start", function(w) return not w.running() end, function(w) w.crashed = nil; w.start() end },
+  { "start at blocks", function(w) return not w.running() end, function(w) w.crashed = nil; w.start(); w.d:command("goto " .. NEW) end },
   { "Rex gains blocks", function(w) return changing(w) and w.f.blocks ~= true end, function(w) w.f.blocks = true end },
   { "Rex loses blocks", function(w) return changing(w) and w.f.blocks == true end, function(w) w.f.blocks = false end },
   { "palette file goes stale", function(w) return changing(w) and w.f.blocks == true end, function(w) w.f.blocks = "install" end },

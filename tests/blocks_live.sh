@@ -40,12 +40,17 @@ cd "$H" || exit 1
 rx new main >/dev/null
 rx do "$REPO/dist/rex-tutor.lua" install=true | tail -1
 start() { : >> "$ST/keys"; rx do "$H/.local/share/rex-tutor/rex-tutor.lua" helper=false "$@" >/dev/null; }
-mkdir -p "$ST"; start goto=13-blocks
+mkdir -p "$ST"
+# Someone in the middle of the course asks for the chapter from the palette, with the tutor closed.
+start goto=12-events; until_true "the tutor starts" phase intro; key '\r'; until_true "a step of another chapter" phase step
+tell close; sleep 3.5
+start goto=13-blocks
 
 if ! rx block types | grep -q com.superlogical.viewer.file; then
   until_true "a Rex without blocks: the tutor says to update" screen_has "Update Rex"
   not_declared && ok "nothing declared" || bad "nothing declared"
-  key '\r'; until_true "Enter carries on with the course" chapter tier4-boss
+  key '\r'; until_true "Enter goes back to the same step" phase step
+  chapter 12-events && ok "in the same chapter" || bad "in the same chapter"
   rx config check >/dev/null 2>&1 && ok "Rex accepts the config" || bad "Rex accepts the config"
   exit $FAILED
 fi
@@ -65,7 +70,7 @@ rx block call -s "$LAB" -b "$BROWSER" resize '{"columns":50,"rows":12}' >/dev/nu
 rx capture -s "$LAB" -b "$BROWSER" | grep -q rex_tutor_today.lua && ok "the browser shows the card's file" || bad "the browser shows the card's file"
 rx send -s "$LAB" -b "$BROWSER" $'\e[B\r' >/dev/null 2>&1
 until_true "opening the file in the browser passes" at_step card
-shell 'rex block new --label today com.rextutor.today.card'; until_true "card passes" at_step edit
+shell 'rex block new --split=below --label today com.rextutor.today.card'; until_true "card passes" at_step edit
 shell "perl -pi -e 's/\"Today\"/\"My day\"/' rex_tutor_today.lua && rex config reload"; until_true "edit passes" at_step add
 shell "rex block call -b today add '{\"text\":\"Ship it\"}'"; until_true "add passes" at_step built
 cards 1 && ok "one card open" || bad "one card open"
@@ -82,5 +87,11 @@ tell "goto 13-blocks"; until_true "coming back declares it again" declared
 tell close; until_true "closing the tutor takes it away" not_declared
 [ ! -e "$ST/blocks-on" ] && ok "no marker left" || bad "no marker left"
 rx config check >/dev/null 2>&1 && ok "Rex accepts the config" || bad "Rex accepts the config"
+
+# Uninstalling with the chapter and its card open leaves no dead pane behind.
+start goto=13-blocks; until_true "open once more" declared
+LAB=$(tr -d ' \n' < "$ST/progress.json" | grep -o '"lab":"session:[0-9a-f-]*' | grep -o 'session:.*')
+rx block new -s "$LAB" --label today com.rextutor.today.card >/dev/null; until_true "a card is open" cards 1
 rx do "$H/.local/share/rex-tutor/rex-tutor.lua" uninstall=true | tail -1
+until_true "uninstalling closes the card" cards 0; until_true "and takes its declaration away" not_declared
 exit $FAILED

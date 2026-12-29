@@ -149,8 +149,9 @@ stateDiagram-v2
 | Menu | Closed | quit |
 | Menu | Crashed | crash |
 | Closed | Before | start |
-| Closed | Gate | start |
-| Closed | Intro | start |
+| Closed | Gate | start, start at blocks |
+| Closed | GateVisit | start at blocks |
+| Closed | Intro | start, start at blocks |
 | Closed | Steps | start |
 | Closed | NoCard | start |
 | Closed | Questions | start |
@@ -158,8 +159,9 @@ stateDiagram-v2
 | Closed | Finale | start |
 | Closed | Offer | start |
 | Crashed | Before | start |
-| Crashed | Gate | start |
-| Crashed | Intro | start |
+| Crashed | Gate | start, start at blocks |
+| Crashed | GateVisit | start at blocks |
+| Crashed | Intro | start, start at blocks |
 | Crashed | Steps | start |
 | Crashed | WithCard | start |
 | Crashed | NoCard | start |

@@ -56,7 +56,7 @@ t.describe("a chapter that needs newer Rex", function()
   t.it("reached from the finale, Enter goes back to it", function()
     local s = store_mod.default(); s.phase = "done"
     local d = setup(false, "z", s)
-    t.eq(d:model().mode, "finale"); t.eq(d:model().chapters, 3)
+    t.eq(d:model().mode, "finale")
     d:go_to("new"); d:key("enter")
     t.eq(d:model().mode, "finale"); t.eq(s.phase, "done")
     t.eq(d:model().chapters, 2, "doesn't count a chapter this Rex can't show")

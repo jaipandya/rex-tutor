@@ -70,7 +70,8 @@ end
 -- Visit a chapter and come back: go to its start, remembering where the learner was. When it's
 -- finished, store.come_back returns them there. Choosing any other chapter forgets it.
 function store.visit(s, chapter_id)
-  local back = { chapter = s.chapter, step = s.step, phase = s.phase, quiz_i = s.quiz_i, visiting = chapter_id }
+  local back = { chapter = s.chapter, step = s.step, phase = s.phase, quiz_i = s.quiz_i, visiting = chapter_id,
+    back = s.back } -- a visit started during another returns to that one first
   if not store.go_to(s, chapter_id) then return false end
   s.back = back
   return true
@@ -81,7 +82,7 @@ function store.come_back(s, finished_id)
   local b = s.back
   if type(b) ~= "table" or b.visiting ~= finished_id or type(b.chapter) ~= "string" then return false end
   s.chapter, s.step, s.phase, s.quiz_i = b.chapter, tonumber(b.step) or 1, b.phase, tonumber(b.quiz_i)
-  s.fx, s.back = nil, nil
+  s.fx, s.back = nil, type(b.back) == "table" and b.back or nil
   return true
 end
 

@@ -218,6 +218,7 @@ if args.uninstall then
       write(cfg, new)
     end
   end
+  pcall(function() rexio.close_cards((store.load(path))) end) -- before Rex stops running their block
   clear_markers()
   os.remove(INSTALL_DIR .. "/plugin.lua")
   os.remove(INSTALL_PATH)
@@ -270,13 +271,18 @@ local function done(started)
 end
 
 -- goto=<chapter>: start (or carry on) from that chapter's beginning. XP and stars stay.
+local open_first
 if args["goto"] then
-  local known = false
-  for _, id in ipairs(require("chapters.index").IDS) do if id == args["goto"] then known = true end end
+  local known, needs = false, nil
+  for _, c in ipairs(require("chapters.index").load()) do if c.id == args["goto"] then known, needs = true, c.requires end end
   if not known then print("No chapter called " .. tostring(args["goto"]) .. "."); rex.stop(1) end
   if coach_alive() then
     -- The running coach holds the progress in memory: ask it to jump.
     local f = assert(io.open(state_dir .. "/command", "wb")); f:write("goto " .. args["goto"] .. "\n"); f:close()
+  elseif needs then
+    -- This Rex may not be able to show it: the tutor decides once it's running (coach.lua), so a no
+    -- leaves the learner where they were.
+    open_first = args["goto"]
   else
     store.go_to(s, args["goto"])
     store.save(path, s)
@@ -291,6 +297,7 @@ end
 
 local argv = { REX_BIN, "do", entry, "mode=coach", "keys=" .. state_dir .. "/keys", "state=" .. state_dir,
   "rex_bin=" .. REX_BIN, "plugin=" .. INSTALL_DIR .. "/plugin.lua", "--all" }
+if open_first then argv[#argv + 1] = "open=" .. open_first end
 if args.chapters then argv[#argv + 1] = "chapters=" .. args.chapters end
 if args.lab_label then argv[#argv + 1] = "lab_label=" .. args.lab_label end
 if args.reload == false then argv[#argv + 1] = "reload=false" end -- tests: never reload the real config

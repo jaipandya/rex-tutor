@@ -105,6 +105,10 @@ end
 -- Where the learner is, from a driver model and its chapter, in a few lines.
 function ask.where(model, ch)
   local l = { "Chapter: " .. (ch and (ch.id .. " (" .. ch.title .. ")") or "?") .. ". Screen: " .. tostring(model.mode) .. "." }
+  if model.mode == "gate" then
+    l[#l + 1] = "The tutor is explaining that the chapter " .. tostring(model.title) .. (model.reason == "install"
+      and " needs the tutor to be installed again." or " needs a newer Rex (Rex Server 1.1 or newer).") .. " They can carry on without it."
+  end
   local s = model.step
   if model.mode == "step" and s then
     l[#l + 1] = "Step: " .. tostring(s.title) .. (s.app and (". Shortcut: " .. s.app) or "") .. (s.cli and (". Command: " .. s.cli) or "") .. "."
@@ -426,6 +430,7 @@ function context.build(model, store, info)
       index = (model.steps_done or 0) + 1, total = model.steps_total,
       hint_shown = model.hint ~= nil and model.hint ~= false }
   end
+  if model.mode == "gate" then c.gate = { title = model.title, reason = model.reason } end
   if (model.mode == "quiz" or model.mode == "feedback") and model.item then
     c.question = { prompt = model.item.prompt, n = model.n, total = model.total }
   end
@@ -568,15 +573,27 @@ function D:leave_gate()
   if self.opts.save then self.opts.save(s) end
 end
 
+-- Has the learner gone past chapter number i? During a visit, what counts is where it will take them
+-- back to.
+function D:is_behind(i)
+  if i == self.idx and not self.all_done then return false end
+  local b = self.store.back
+  while type(b) == "table" and type(b.back) == "table" do b = b.back end
+  if type(b) == "table" and type(b.chapter) == "string" then
+    return b.phase == "done" or i < self:chapter_index(b.chapter)
+  end
+  return self.all_done or i < self.idx
+end
+
 -- A chapter that was waiting for a newer Rex, and this Rex can show it: offer it once.
 function D:waiting_start()
   local s = self.store
   for i, ch in ipairs(self.chapters) do
     if (s.waiting or {})[ch.id] and not (self.overlay and self.overlay.mode ~= "finale") and self:can_show(ch) then
       s.waiting[ch.id] = nil
-      if s.stars[ch.id] == nil and (self.all_done or i < self.idx) then
-        self.overlay = { mode = "news", title = "Your Rex can do this now", chapter = ch.id, chapter_name = ch.title,
-          lines = { "The chapter " .. ch.title .. " needed a newer Rex. Yours has what it needs now." } }
+      if s.stars[ch.id] == nil and self:is_behind(i) then
+        self.overlay = { mode = "news", title = "Ready for you now", chapter = ch.id, chapter_name = ch.title,
+          lines = { "You can open the chapter " .. ch.title .. " now. It wasn't available when you got to it." } }
         return
       end
     end
@@ -593,16 +610,17 @@ function D:news_start()
   if not n or (self.overlay and self.overlay.mode ~= "finale") then return end
   local at
   for i, ch in ipairs(self.chapters) do if ch.id == n.chapter then at = i end end
-  local behind = at ~= nil and (self.all_done or at < self.idx) and s.stars[n.chapter] == nil
+  local behind = at ~= nil and self:is_behind(at) and s.stars[n.chapter] == nil
   -- A chapter this Rex can't show yet: no button that leads nowhere, and it's offered later instead.
-  local can = at == nil or self:can_show(self.chapters[at])
+  local can, reason = true, nil
+  if at then can, reason = self:can_show(self.chapters[at]) end
   if behind then
     s.waiting = s.waiting or {}
     s.waiting[n.chapter] = (not can) or nil
   end
   self.overlay = { mode = "news", title = n.title, lines = n.lines, chapter = behind and can and n.chapter or nil,
-    needs_rex = not can or nil,
-    ahead = (at ~= nil and not self.all_done and at > self.idx and can) or nil,
+    needs = not can and reason or nil,
+    ahead = (at ~= nil and not behind and not self.all_done and at > self.idx and can) or nil,
     chapter_name = at and self.chapters[at].title or nil }
 end
 
@@ -722,7 +740,7 @@ function D:ask_submit()
   local journal = {}
   for i, l in ipairs(a.journal) do journal[i] = keys.localize(l) end
   local system, prompt = ask.prompt({ chapters = self.chapters, journal = journal, qa = a.qa,
-    where = keys.localize(ask.where(self.flow:model(), self.chapters[self.idx])) .. "\n" .. ask.layout(self.ids and self.io.view(self.ids.lab)),
+    where = keys.localize(ask.where(self:gate_model() or self.flow:model(), self.chapters[self.idx])) .. "\n" .. ask.layout(self.ids and self.io.view(self.ids.lab)),
     question = ov.text })
   if keys.active() then
     prompt = "The shortcuts below are the learner's own; some differ from Rex's defaults.\n\n" .. prompt
@@ -978,7 +996,10 @@ function D:new_flow()
   end
   local io = self.io
   -- Starting the blocks chapter over: cards from the last time would share the new one's label.
-  if ch and ch.requires == "blocks" and (self.store.phase or "intro") == "intro" then pcall(io.close_cards, self.store) end
+  if ch and ch.requires == "blocks" and (self.store.phase or "intro") == "intro" then
+    pcall(io.close_cards, self.store)
+    self.declared = nil -- its file is fresh again, so Rex has to load it again
+  end
   if self.store.phase == "done" then
     -- Everything is finished: keep a harmless flow for the header, but don't restart anything.
     self.flow = flow.new(self.chapters[self.idx], self.store, { lab_session = self.ids.lab, coach_session = self.ids.coach,
@@ -1067,7 +1088,7 @@ function D:rebuild(key, names)
       end
       if anchor then
         out[#out + 1] = { name = f.name, kind = "split", anchor_id = anchor, dir = f.dir or "right",
-          ratio = f.ratio, label = f.label, command = f.command }
+          ratio = f.ratio, label = f.label, command = f.command, folder = f.folder }
       else
         out[#out + 1] = f
       end
@@ -1194,11 +1215,11 @@ function D:command_inner(line)
   if (line or ""):match("^%s*close%s*$") then self:quit_now(); return true end
   -- From the AI helper: the same as pressing h, or s twice, on a step.
   if (line or ""):match("^%s*hint%s*$") then
-    if self.flow.phase ~= "steps" then return false end
+    if self.gate or self.flow.phase ~= "steps" then return false end
     self:run(self.flow:key("h")); return true
   end
   if (line or ""):match("^%s*skip%s*$") then
-    if self.flow.phase ~= "steps" then return false end
+    if self.gate or self.flow.phase ~= "steps" then return false end
     self:run(self.flow:skip_step()); return true
   end
   local id = (line or ""):match("^%s*goto%s+(%S+)")
@@ -1524,8 +1545,9 @@ local PART_WINS = {
 -- The course is done: a celebration, what the learner can do now, and what's next.
 function D:finale_model()
   local minutes, parts, seen, measured, all_timed = 0, {}, {}, 0, true
-  local timings, waiting, count = self.store.timings or {}, self.store.waiting or {}, 0
-  for _, c in ipairs(self.chapters) do if not waiting[c.id] then
+  -- A chapter that needs a newer Rex counts once it's done: nobody finished it by being turned away.
+  local timings, stars, count = self.store.timings or {}, self.store.stars or {}, 0
+  for _, c in ipairs(self.chapters) do if not c.requires or stars[c.id] ~= nil then
     count = count + 1
     minutes = minutes + (c.minutes or 0)
     if timings[c.id] then measured = measured + timings[c.id] else all_timed = false end
@@ -1655,14 +1677,14 @@ function D:poll()
   self:run(f:event(self:ctx(nil, view), self.ids.lab, nil))
 end
 
--- Steps that watch the practice block (step.polls): what a card shows makes no event the tutor
--- gets, so ask about once a second. With no card open, the step says how to open one (step.missing).
+-- Steps that need a pane of some type open (step.polls, step.needs): what a card shows makes no event
+-- the tutor gets, so ask about once a second. With none open, the step says how to open one (step.missing).
 function D:poll_cards(st)
   local f = self.flow
   local ok, view = pcall(self.io.view, self.ids.lab)
   if not ok then return end
   local ctx = self:ctx(nil, view)
-  if #check.cards(ctx) == 0 then f.message = st.missing
+  if check.flavor_count(ctx, st.needs) == 0 then f.message = st.missing
   elseif f.message == st.missing then f.message = nil end
   self:run(f:event(ctx, self.ids.lab, nil))
 end
@@ -3286,8 +3308,9 @@ local function there(name)
   return f ~= nil
 end
 if rex.plugin and there("blocks-on") and there("blocks/rex_tutor_today.lua") then
-  package.path = STATE .. "/blocks/?.lua;" .. package.path
-  rex.plugin{ name = "rex-tutor-today", module = "rex_tutor_today" }
+  -- Last in the path, so nothing in this folder hides a module of yours.
+  package.path = package.path .. ";" .. STATE .. "/blocks/?.lua"
+  pcall(rex.plugin, { name = "rex-tutor-today", module = "rex_tutor_today" })
 end
 
 rex.action{
@@ -4164,8 +4187,10 @@ function screens.news(m, w)
     out[#out + 1] = "  " .. cap("⏎") .. C.dust .. "  not now, carry on" .. C.reset
     return out, {}
   end
-  if m.needs_rex then
-    add(out, wrap(C.dust .. (m.chapter_name or "The new chapter") .. " needs a newer Rex. When you update Rex, I'll offer it to you." .. C.reset, w - 2, "  "))
+  if m.needs then
+    local how = m.needs == "install" and " needs the tutor's latest entries in ⇧⌘P. Install the tutor again, and I'll offer it to you."
+      or " needs a newer Rex. When you update Rex, I'll offer it to you."
+    add(out, wrap(C.dust .. render.keycaps((m.chapter_name or "The new chapter") .. how, C.dust) .. C.reset, w - 2, "  "))
     out[#out + 1] = ""
   end
   if m.ahead then
@@ -4184,7 +4209,7 @@ local GATE = {
     "After you update, I'll offer you this chapter." },
   install = { "This chapter is about panes that aren't terminals: a file browser, a viewer, and blocks you write yourself.",
     "It needs the tutor's entries in ⇧⌘P, and they aren't installed, or they're from an older version.",
-    "Install the tutor again, and I'll offer you this chapter." },
+    "Install the tutor again (its README says how, under Update), and I'll offer you this chapter. Your progress stays." },
 }
 function screens.gate(m, w)
   local out = { "" }
@@ -4762,7 +4787,8 @@ end
 -- Visit a chapter and come back: go to its start, remembering where the learner was. When it's
 -- finished, store.come_back returns them there. Choosing any other chapter forgets it.
 function store.visit(s, chapter_id)
-  local back = { chapter = s.chapter, step = s.step, phase = s.phase, quiz_i = s.quiz_i, visiting = chapter_id }
+  local back = { chapter = s.chapter, step = s.step, phase = s.phase, quiz_i = s.quiz_i, visiting = chapter_id,
+    back = s.back } -- a visit started during another returns to that one first
   if not store.go_to(s, chapter_id) then return false end
   s.back = back
   return true
@@ -4773,7 +4799,7 @@ function store.come_back(s, finished_id)
   local b = s.back
   if type(b) ~= "table" or b.visiting ~= finished_id or type(b.chapter) ~= "string" then return false end
   s.chapter, s.step, s.phase, s.quiz_i = b.chapter, tonumber(b.step) or 1, b.phase, tonumber(b.quiz_i)
-  s.fx, s.back = nil, nil
+  s.fx, s.back = nil, type(b.back) == "table" and b.back or nil
   return true
 end
 
@@ -6274,7 +6300,7 @@ local check = require("lib.check")
 local CARD = "com.rextutor.today.card"
 local BROWSER = "com.superlogical.fs.browser"
 local VIEWER = "com.superlogical.viewer.file"
-local OPEN_CARD = "rex block new --label today " .. CARD
+local OPEN_CARD = "rex block new --split=below --label today " .. CARD
 
 local TODAY = [[
 -- Today: a small card for a Rex pane. Change it, run rex config reload, and watch it update.
@@ -6354,24 +6380,22 @@ local browser = one_more({ id = "browser", kind = "block", title = "Open the fil
 
 local NO_CARD = "The Today card isn't open. Open it again: " .. OPEN_CARD
 
-local edit = { id = "edit", kind = "block", title = "Change the card while it's open", polls = true, missing = NO_CARD,
+local edit = { id = "edit", kind = "block", title = "Change the card while it's open", polls = true, needs = CARD, missing = NO_CARD,
   cli = "perl -pi -e 's/\"Today\"/\"My day\"/' rex_tutor_today.lua && rex config reload",
   setup = "This puts a new title in the card's file, then asks Rex to read it again. Or change TITLE in your own editor, then run rex config reload.",
   done_title = "Changed a running block",
   why = "rex config reload restarts a block whose file changed, and keeps its pane.",
   learn = "The title changed and the list stayed: the card keeps its list in self.state, which Rex saves.",
   habit = "Keep the block open beside your editor while you work on it.",
-  hint = "Run it in the Blocks tab's shell. If the reload prints a warning, it names the line to fix, and the card keeps running.",
+  hint = "Run it in the Blocks tab's shell. If the reload prints a warning, it names the line to fix, and the card keeps running. If Rex doesn't know the card, rex config check says why.",
+  -- Changed from the file as the tutor wrote it, whether the card was open at the time or not. The
+  -- engine asks once as the step begins, and wants a no before it takes a yes.
+  on_arm = function() snap.begun = false end,
   pass = function(ctx)
+    if not snap.begun then snap.begun = true; return false end
     local c = check.cards(ctx)[1]
-    if not c then return false end
-    if snap.title == nil then snap.title = c.title end
-    return c.title ~= snap.title
+    return c ~= nil and c.title ~= "Today"
   end }
-edit.on_arm = function(ctx)
-  local c = check.cards(ctx)[1]
-  snap.title = c and c.title or nil
-end
 
 return {
   id = "13-blocks", tier = 4, title = "Beyond the terminal", minutes = 10, requires = "blocks",
@@ -6392,19 +6416,27 @@ return {
       hint = "It's block types, after rex.",
       pass = function(ctx) return check.output_has(ctx, VIEWER) end },
     browser,
-    one_more({ id = "viewer", kind = "block", title = "Open a file from the browser", app = "Click the file browser, then ⏎ on the file",
+    one_more({ id = "viewer", kind = "block", polls = true, needs = BROWSER,
+      missing = "The file browser isn't open. Open it again: rex block new " .. BROWSER .. " @here.json", title = "Open a file from the browser", app = "Click the file browser, then ⏎ on the file",
       done_title = "Opened a file in the viewer",
       why = "The browser opens a file in a viewer pane beside it.",
       learn = "That file is the Lua behind the block you'll open next. The viewer only shows files, it never changes them.",
       hint = "The file is called rex_tutor_today.lua. Arrow keys move, ⏎ opens." }, VIEWER),
-    one_more({ id = "card", kind = "block", title = "Open a block written in Lua", cli = OPEN_CARD, reads = true,
+    -- Any open card will do: a second one would share its label, and rex block call couldn't tell them apart.
+    { id = "card", kind = "block", title = "Open a block written in Lua", cli = OPEN_CARD, reads = true,
       done_title = "Opened the Today card",
-      why = "The card is the file you just looked at, running in a pane.",
+      why = "The card is the file you just looked at, running in a pane. --split=below opens it under your shell.",
       learn = "I told Rex about it for this chapter only. When you leave the chapter, I close the card and take it out again.",
       hint = "Run it in the shell pane, not in the browser or the viewer.",
-      reacts = { { text = "unknown block flavor", say = "Rex is still loading the card. Give it a few seconds, then run the command again." }, OLD_CLI } }, CARD),
+      reacts = { { text = "unknown block flavor", say = "Rex is still loading the card. Give it a few seconds, then run the command again." }, OLD_CLI },
+      -- The engine asks once as the step begins, and wants a no before it takes a yes.
+      on_arm = function() snap.begun = false end,
+      pass = function(ctx)
+        if not snap.begun then snap.begun = true; return false end
+        return check.flavor_count(ctx, CARD) > 0
+      end },
     edit,
-    { id = "add", kind = "block", title = "Add to the card from the shell", polls = true, missing = NO_CARD,
+    { id = "add", kind = "block", title = "Add to the card from the shell", polls = true, needs = CARD, missing = NO_CARD,
       cli = "rex block call -b today add '{\"text\":\"Ship it\"}'",
       done_title = "Added an item from the shell",
       why = "A block can offer methods, and rex block call runs one.",
@@ -7007,6 +7039,7 @@ function M.run(args)
   local reader = args.keys and input.reader(args.keys, { from_end = true })
   set_running(true)
   guard(function() d:start() end)
+  if args.open then guard(function() d:command("goto " .. args.open) end) end -- asked for from the palette (rex-tutor.lua)
   store.save(path, s)
 
   -- Events: dropped early unless they come from the lab or coach session, then collected into one
@@ -7295,6 +7328,7 @@ if args.uninstall then
       write(cfg, new)
     end
   end
+  pcall(function() rexio.close_cards((store.load(path))) end) -- before Rex stops running their block
   clear_markers()
   os.remove(INSTALL_DIR .. "/plugin.lua")
   os.remove(INSTALL_PATH)
@@ -7347,13 +7381,18 @@ local function done(started)
 end
 
 -- goto=<chapter>: start (or carry on) from that chapter's beginning. XP and stars stay.
+local open_first
 if args["goto"] then
-  local known = false
-  for _, id in ipairs(require("chapters.index").IDS) do if id == args["goto"] then known = true end end
+  local known, needs = false, nil
+  for _, c in ipairs(require("chapters.index").load()) do if c.id == args["goto"] then known, needs = true, c.requires end end
   if not known then print("No chapter called " .. tostring(args["goto"]) .. "."); rex.stop(1) end
   if coach_alive() then
     -- The running coach holds the progress in memory: ask it to jump.
     local f = assert(io.open(state_dir .. "/command", "wb")); f:write("goto " .. args["goto"] .. "\n"); f:close()
+  elseif needs then
+    -- This Rex may not be able to show it: the tutor decides once it's running (coach.lua), so a no
+    -- leaves the learner where they were.
+    open_first = args["goto"]
   else
     store.go_to(s, args["goto"])
     store.save(path, s)
@@ -7368,6 +7407,7 @@ end
 
 local argv = { REX_BIN, "do", entry, "mode=coach", "keys=" .. state_dir .. "/keys", "state=" .. state_dir,
   "rex_bin=" .. REX_BIN, "plugin=" .. INSTALL_DIR .. "/plugin.lua", "--all" }
+if open_first then argv[#argv + 1] = "open=" .. open_first end
 if args.chapters then argv[#argv + 1] = "chapters=" .. args.chapters end
 if args.lab_label then argv[#argv + 1] = "lab_label=" .. args.lab_label end
 if args.reload == false then argv[#argv + 1] = "reload=false" end -- tests: never reload the real config

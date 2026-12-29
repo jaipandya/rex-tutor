@@ -6,7 +6,7 @@ local check = require("lib.check")
 local CARD = "com.rextutor.today.card"
 local BROWSER = "com.superlogical.fs.browser"
 local VIEWER = "com.superlogical.viewer.file"
-local OPEN_CARD = "rex block new --label today " .. CARD
+local OPEN_CARD = "rex block new --split=below --label today " .. CARD
 
 local TODAY = [[
 -- Today: a small card for a Rex pane. Change it, run rex config reload, and watch it update.
@@ -86,24 +86,22 @@ local browser = one_more({ id = "browser", kind = "block", title = "Open the fil
 
 local NO_CARD = "The Today card isn't open. Open it again: " .. OPEN_CARD
 
-local edit = { id = "edit", kind = "block", title = "Change the card while it's open", polls = true, missing = NO_CARD,
+local edit = { id = "edit", kind = "block", title = "Change the card while it's open", polls = true, needs = CARD, missing = NO_CARD,
   cli = "perl -pi -e 's/\"Today\"/\"My day\"/' rex_tutor_today.lua && rex config reload",
   setup = "This puts a new title in the card's file, then asks Rex to read it again. Or change TITLE in your own editor, then run rex config reload.",
   done_title = "Changed a running block",
   why = "rex config reload restarts a block whose file changed, and keeps its pane.",
   learn = "The title changed and the list stayed: the card keeps its list in self.state, which Rex saves.",
   habit = "Keep the block open beside your editor while you work on it.",
-  hint = "Run it in the Blocks tab's shell. If the reload prints a warning, it names the line to fix, and the card keeps running.",
+  hint = "Run it in the Blocks tab's shell. If the reload prints a warning, it names the line to fix, and the card keeps running. If Rex doesn't know the card, rex config check says why.",
+  -- Changed from the file as the tutor wrote it, whether the card was open at the time or not. The
+  -- engine asks once as the step begins, and wants a no before it takes a yes.
+  on_arm = function() snap.begun = false end,
   pass = function(ctx)
+    if not snap.begun then snap.begun = true; return false end
     local c = check.cards(ctx)[1]
-    if not c then return false end
-    if snap.title == nil then snap.title = c.title end
-    return c.title ~= snap.title
+    return c ~= nil and c.title ~= "Today"
   end }
-edit.on_arm = function(ctx)
-  local c = check.cards(ctx)[1]
-  snap.title = c and c.title or nil
-end
 
 return {
   id = "13-blocks", tier = 4, title = "Beyond the terminal", minutes = 10, requires = "blocks",
@@ -124,19 +122,27 @@ return {
       hint = "It's block types, after rex.",
       pass = function(ctx) return check.output_has(ctx, VIEWER) end },
     browser,
-    one_more({ id = "viewer", kind = "block", title = "Open a file from the browser", app = "Click the file browser, then ⏎ on the file",
+    one_more({ id = "viewer", kind = "block", polls = true, needs = BROWSER,
+      missing = "The file browser isn't open. Open it again: rex block new " .. BROWSER .. " @here.json", title = "Open a file from the browser", app = "Click the file browser, then ⏎ on the file",
       done_title = "Opened a file in the viewer",
       why = "The browser opens a file in a viewer pane beside it.",
       learn = "That file is the Lua behind the block you'll open next. The viewer only shows files, it never changes them.",
       hint = "The file is called rex_tutor_today.lua. Arrow keys move, ⏎ opens." }, VIEWER),
-    one_more({ id = "card", kind = "block", title = "Open a block written in Lua", cli = OPEN_CARD, reads = true,
+    -- Any open card will do: a second one would share its label, and rex block call couldn't tell them apart.
+    { id = "card", kind = "block", title = "Open a block written in Lua", cli = OPEN_CARD, reads = true,
       done_title = "Opened the Today card",
-      why = "The card is the file you just looked at, running in a pane.",
+      why = "The card is the file you just looked at, running in a pane. --split=below opens it under your shell.",
       learn = "I told Rex about it for this chapter only. When you leave the chapter, I close the card and take it out again.",
       hint = "Run it in the shell pane, not in the browser or the viewer.",
-      reacts = { { text = "unknown block flavor", say = "Rex is still loading the card. Give it a few seconds, then run the command again." }, OLD_CLI } }, CARD),
+      reacts = { { text = "unknown block flavor", say = "Rex is still loading the card. Give it a few seconds, then run the command again." }, OLD_CLI },
+      -- The engine asks once as the step begins, and wants a no before it takes a yes.
+      on_arm = function() snap.begun = false end,
+      pass = function(ctx)
+        if not snap.begun then snap.begun = true; return false end
+        return check.flavor_count(ctx, CARD) > 0
+      end },
     edit,
-    { id = "add", kind = "block", title = "Add to the card from the shell", polls = true, missing = NO_CARD,
+    { id = "add", kind = "block", title = "Add to the card from the shell", polls = true, needs = CARD, missing = NO_CARD,
       cli = "rex block call -b today add '{\"text\":\"Ship it\"}'",
       done_title = "Added an item from the shell",
       why = "A block can offer methods, and rex block call runs one.",

@@ -127,4 +127,12 @@ t.describe("Beyond the terminal", function()
       t.eq(id(d), step); t.ok((d:model().message or ""):find("older than your Rex server", 1, true))
     end)
   end
+
+  t.it("a card opened before its step counts: a second one would share its label", function()
+    local d, f = setup("viewer")
+    f.act_card(d.ids.lab); f.act_block(d.ids.lab, "com.superlogical.viewer.file")
+    d:event(d.ids.lab, "client:app", { type = "session_view_changed" })
+    d:event(d.ids.lab, "client:app", { type = "session_view_changed" })
+    t.eq(id(d), "edit")
+  end)
 end)

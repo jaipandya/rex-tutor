@@ -46,6 +46,10 @@ end
 -- Where the learner is, from a driver model and its chapter, in a few lines.
 function ask.where(model, ch)
   local l = { "Chapter: " .. (ch and (ch.id .. " (" .. ch.title .. ")") or "?") .. ". Screen: " .. tostring(model.mode) .. "." }
+  if model.mode == "gate" then
+    l[#l + 1] = "The tutor is explaining that the chapter " .. tostring(model.title) .. (model.reason == "install"
+      and " needs the tutor to be installed again." or " needs a newer Rex (Rex Server 1.1 or newer).") .. " They can carry on without it."
+  end
   local s = model.step
   if model.mode == "step" and s then
     l[#l + 1] = "Step: " .. tostring(s.title) .. (s.app and (". Shortcut: " .. s.app) or "") .. (s.cli and (". Command: " .. s.cli) or "") .. "."

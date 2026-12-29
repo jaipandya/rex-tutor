@@ -39,8 +39,9 @@ local function there(name)
   return f ~= nil
 end
 if rex.plugin and there("blocks-on") and there("blocks/rex_tutor_today.lua") then
-  package.path = STATE .. "/blocks/?.lua;" .. package.path
-  rex.plugin{ name = "rex-tutor-today", module = "rex_tutor_today" }
+  -- Last in the path, so nothing in this folder hides a module of yours.
+  package.path = package.path .. ";" .. STATE .. "/blocks/?.lua"
+  pcall(rex.plugin, { name = "rex-tutor-today", module = "rex_tutor_today" })
 end
 
 rex.action{

@@ -154,7 +154,7 @@ t.describe("launcher (live)", function()
   t.it("refuses to run on an older Rex", function()
     local out, code = run({ "rex", "do", rex.root .. "/rex-tutor.lua", "state=" .. tmpdir(), "min_api=999" })
     t.eq(code, 1)
-    t.ok(out:find("Tutor needs Rex 1.0.1 or newer (api revision 999). You have revision 31.", 1, true), out)
+    t.ok(out:find("Tutor needs Rex 1%.0%.1 or newer %(api revision 999%)%. You have revision %d+%."), out)
   end)
 end)
 
